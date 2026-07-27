@@ -1,0 +1,85 @@
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Identity;
+using Fincheck.Application.DependencyInjection;
+using Fincheck.Infrastructure;
+using Fincheck.Infrastructure.Identity;
+using Fincheck.Infrastructure.Persistence;
+using Fincheck.Infrastructure.Seed;
+using Fincheck.Web.Components;
+using Fincheck.Web.Components.Account;
+using Fincheck.Web.Endpoints;
+using Fincheck.Web.Tenancy;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddRazorComponents()
+    .AddInteractiveServerComponents();
+
+builder.Services.AddCascadingAuthenticationState();
+builder.Services.AddScoped<IdentityUserAccessor>();
+builder.Services.AddScoped<IdentityRedirectManager>();
+builder.Services.AddScoped<AuthenticationStateProvider, IdentityRevalidatingAuthenticationStateProvider>();
+
+builder.Services.AddAuthentication(options =>
+    {
+        options.DefaultScheme = IdentityConstants.ApplicationScheme;
+        options.DefaultSignInScheme = IdentityConstants.ExternalScheme;
+    })
+    .AddIdentityCookies();
+
+builder.Services.AddAuthorization();
+builder.Services.AddDatabaseDeveloperPageExceptionFilter();
+
+// Pin SQLite to ContentRoot/Data/app.db (absolute) to avoid multiple relative DBs.
+var dataDir = Path.Combine(builder.Environment.ContentRootPath, "Data");
+Directory.CreateDirectory(dataDir);
+var dbPath = Path.Combine(dataDir, "app.db");
+builder.Configuration["ConnectionStrings:DefaultConnection"] = $"Data Source={dbPath};Cache=Shared";
+builder.Configuration["ContentRoot"] = builder.Environment.ContentRootPath;
+
+builder.Services.AddApplication();
+builder.Services.AddInfrastructure(builder.Configuration);
+
+builder.Services.AddIdentityCore<ApplicationUser>(options =>
+    {
+        options.SignIn.RequireConfirmedAccount = false; // demo-friendly
+        options.Password.RequireNonAlphanumeric = false;
+    })
+    .AddEntityFrameworkStores<FincheckDbContext>()
+    .AddSignInManager()
+    .AddDefaultTokenProviders();
+
+builder.Services.AddSingleton<IEmailSender<ApplicationUser>, IdentityNoOpEmailSender>();
+builder.Services.AddScoped<Fincheck.Web.Tenancy.BlazorTenantInitializer>();
+builder.Services.AddScoped<Fincheck.Application.Abstractions.ITenantResolver, Fincheck.Web.Tenancy.BlazorTenantResolver>();
+
+var app = builder.Build();
+
+if (app.Environment.IsDevelopment())
+{
+    app.UseMigrationsEndPoint();
+}
+else
+{
+    app.UseExceptionHandler("/Error", createScopeForErrors: true);
+    app.UseHsts();
+}
+
+app.UseHttpsRedirection();
+app.UseAntiforgery();
+app.UseMiddleware<TenantResolutionMiddleware>();
+
+app.MapStaticAssets();
+app.MapRazorComponents<App>()
+    .AddInteractiveServerRenderMode();
+
+app.MapAdditionalIdentityEndpoints();
+app.MapFincheckApi();
+
+using (var scope = app.Services.CreateScope())
+{
+    var seeder = scope.ServiceProvider.GetRequiredService<DemoDataSeeder>();
+    await seeder.SeedAsync();
+}
+
+app.Run();

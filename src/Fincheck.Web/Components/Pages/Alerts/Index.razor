@@ -1,0 +1,130 @@
+@page "/alerts"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using Fincheck.Application.Features.Alerts
+@inject IMediator Mediator
+
+<PageTitle>Alertas</PageTitle>
+
+<h3 class="mb-3">Alertas</h3>
+
+<ResultAlert ErrorMessage="@_error" SuccessMessage="@_success" />
+
+<div class="row">
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">Nova regra</h3>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <label class="form-label">Nome</label>
+                    <InputText class="form-control" @bind-Value="_ruleName" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Tipo</label>
+                    <InputSelect class="form-select" @bind-Value="_ruleType">
+                        @foreach (var t in Enum.GetValues<AlertRuleType>())
+                        {
+                            <option value="@t">@t</option>
+                        }
+                    </InputSelect>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Limite</label>
+                    <InputNumber class="form-control" @bind-Value="_threshold" />
+                </div>
+                <button class="btn btn-primary" @onclick="SaveRule" disabled="@_busy">Guardar regra</button>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-8">
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">Alertas recentes</h3>
+            </div>
+            <div class="card-body p-0">
+                @if (_loading)
+                {
+                    <LoadingSpinner />
+                }
+                else if (_alerts is null || _alerts.Count == 0)
+                {
+                    <EmptyState Message="Sem alertas." Icon="bi-bell" />
+                }
+                else
+                {
+                    <table class="table table-striped mb-0">
+                        <thead>
+                            <tr>
+                                <th>Severidade</th>
+                                <th>Título</th>
+                                <th>Mensagem</th>
+                                <th>Quando</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var a in _alerts)
+                            {
+                                <tr class="@(!a.IsRead ? "fw-semibold" : null)">
+                                    <td><span class="badge @SeverityClass(a.Severity)">@a.Severity</span></td>
+                                    <td>@a.Title</td>
+                                    <td>@a.Message</td>
+                                    <td>@a.CreatedAt.ToLocalTime().ToString("g")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private bool _loading = true;
+    private bool _busy;
+    private string? _error;
+    private string? _success;
+    private IReadOnlyList<AlertDto>? _alerts;
+    private string _ruleName = string.Empty;
+    private AlertRuleType _ruleType = AlertRuleType.BalanceBelow;
+    private decimal? _threshold;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        var result = await Mediator.Send(new ListAlertsQuery());
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+            _alerts = result.Value;
+        _loading = false;
+    }
+
+    private async Task SaveRule()
+    {
+        _busy = true;
+        _error = null;
+        _success = null;
+        var result = await Mediator.Send(new UpsertAlertRuleCommand(null, _ruleName, _ruleType, _threshold));
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+        {
+            _success = "Regra guardada.";
+            _ruleName = string.Empty;
+            _threshold = null;
+        }
+        _busy = false;
+    }
+
+    private static string SeverityClass(AlertSeverity s) => s switch
+    {
+        AlertSeverity.Critical => "text-bg-danger",
+        AlertSeverity.Warning => "text-bg-warning",
+        _ => "text-bg-info"
+    };
+}

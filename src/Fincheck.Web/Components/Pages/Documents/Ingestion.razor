@@ -1,0 +1,118 @@
+@page "/documents"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using Fincheck.Application.Features.Invoices
+@using Fincheck.Application.Features.Documents
+@inject IMediator Mediator
+
+<PageTitle>Documentos</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h3 class="mb-0">Ingestão de documentos</h3>
+    <button class="btn btn-primary" @onclick="ProcessIngestion" disabled="@_busy">
+        <i class="bi bi-envelope-arrow-down me-1"></i>Processar email
+    </button>
+</div>
+
+<ResultAlert ErrorMessage="@_error" SuccessMessage="@_success" />
+
+<div class="card mb-3">
+    <div class="card-header">
+        <h3 class="card-title">Estado</h3>
+    </div>
+    <div class="card-body">
+        @if (_busy)
+        {
+            <LoadingSpinner Message="A processar ingestão de email..." />
+        }
+        else
+        {
+            <p class="mb-0 text-muted">
+                Processa anexos PDF de emails não tratados e envia faturas para a fila de revisão.
+            </p>
+            @if (_lastProcessed is not null)
+            {
+                <p class="mt-2 mb-0">Última execução: <strong>@_lastProcessed</strong> documento(s) processado(s).</p>
+            }
+        }
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h3 class="card-title">Documentos pendentes de revisão</h3>
+    </div>
+    <div class="card-body p-0">
+        @if (_loading)
+        {
+            <LoadingSpinner />
+        }
+        else if (_docs is null || _docs.Count == 0)
+        {
+            <EmptyState Message="Sem documentos pendentes." Icon="bi-envelope-paper" />
+        }
+        else
+        {
+            <table class="table table-striped mb-0">
+                <thead>
+                    <tr>
+                        <th>Ficheiro</th>
+                        <th>Estado</th>
+                        <th>Confiança</th>
+                        <th>Recebido</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var d in _docs)
+                    {
+                        <tr>
+                            <td>@d.FileName</td>
+                            <td><span class="badge text-bg-warning">@d.Status</span></td>
+                            <td>@d.Confidence.ToString("P0")</td>
+                            <td>@d.ReceivedAt.ToLocalTime().ToString("g")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+</div>
+
+@code {
+    private bool _loading = true;
+    private bool _busy;
+    private string? _error;
+    private string? _success;
+    private int? _lastProcessed;
+    private IReadOnlyList<DocumentReviewDto>? _docs;
+
+    protected override async Task OnInitializedAsync() => await LoadDocsAsync();
+
+    private async Task LoadDocsAsync()
+    {
+        _loading = true;
+        var result = await Mediator.Send(new ListPendingDocumentsQuery());
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+            _docs = result.Value;
+        _loading = false;
+    }
+
+    private async Task ProcessIngestion()
+    {
+        _busy = true;
+        _error = null;
+        _success = null;
+        var result = await Mediator.Send(new ProcessEmailIngestionCommand());
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+        {
+            _lastProcessed = result.Value;
+            _success = $"Ingestão concluída: {result.Value} documento(s).";
+            await LoadDocsAsync();
+        }
+        _busy = false;
+    }
+}

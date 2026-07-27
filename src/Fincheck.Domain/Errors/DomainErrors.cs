@@ -1,0 +1,156 @@
+using Fincheck.Shared;
+
+namespace Fincheck.Domain.Errors;
+
+public static class DomainErrors
+{
+    public static class Money
+    {
+        public static readonly Error Negative =
+            Error.Validation("Money.Negative", "Amount cannot be negative.");
+    }
+
+    public static class Nif
+    {
+        public static readonly Error Empty =
+            Error.Validation("Nif.Empty", "NIF cannot be empty.");
+
+        public static readonly Error Invalid =
+            Error.Validation("Nif.Invalid", "NIF format is invalid.");
+    }
+
+    public static class Iban
+    {
+        public static readonly Error Empty =
+            Error.Validation("Iban.Empty", "IBAN cannot be empty.");
+
+        public static readonly Error Invalid =
+            Error.Validation("Iban.Invalid", "IBAN format is invalid.");
+    }
+
+    public static class Email
+    {
+        public static readonly Error Empty =
+            Error.Validation("Email.Empty", "Email cannot be empty.");
+
+        public static readonly Error Invalid =
+            Error.Validation("Email.Invalid", "Email format is invalid.");
+    }
+
+    public static class ConfidenceScore
+    {
+        public static readonly Error OutOfRange =
+            Error.Validation("ConfidenceScore.OutOfRange", "Confidence score must be between 0 and 100.");
+    }
+
+    public static class Tenant
+    {
+        public static readonly Error NameRequired =
+            Error.Validation("Tenant.NameRequired", "Tenant name is required.");
+
+        public static readonly Error SchemaRequired =
+            Error.Validation("Tenant.SchemaRequired", "Schema name is required.");
+
+        public static readonly Error NotFound =
+            Error.NotFound("Tenant.NotFound", "Tenant was not found.");
+    }
+
+    public static class Membership
+    {
+        public static readonly Error NotFound =
+            Error.NotFound("Membership.NotFound", "Membership was not found.");
+
+        public static readonly Error CannotActivate =
+            Error.Conflict("Membership.CannotActivate", "Membership cannot be activated from its current status.");
+
+        public static readonly Error CannotSuspend =
+            Error.Conflict("Membership.CannotSuspend", "Membership cannot be suspended from its current status.");
+
+        public static readonly Error AlreadyActive =
+            Error.Conflict("Membership.AlreadyActive", "Membership is already active.");
+    }
+
+    public static class Role
+    {
+        public static readonly Error NotFound =
+            Error.NotFound("Role.NotFound", "Role was not found.");
+
+        public static readonly Error CannotEditSystemRole =
+            Error.Forbidden("Role.CannotEditSystemRole", "System roles cannot be modified.");
+
+        public static readonly Error Forbidden =
+            Error.Forbidden("Role.Forbidden", "Actor is not allowed to manage roles.");
+
+        public static readonly Error PrivilegeEscalation =
+            Error.Forbidden("Role.PrivilegeEscalation", "Cannot grant a permission the actor does not hold.");
+
+        public static readonly Error NameRequired =
+            Error.Validation("Role.NameRequired", "Role name is required.");
+    }
+
+    public static class Invoice
+    {
+        public static readonly Error NotFound =
+            Error.NotFound("Invoice.NotFound", "Invoice was not found.");
+
+        public static readonly Error CannotApproveNonPending =
+            Error.Conflict("Invoice.CannotApproveNonPending", "Only invoices pending review can be approved.");
+
+        public static readonly Error CannotRejectNonPending =
+            Error.Conflict("Invoice.CannotRejectNonPending", "Only invoices pending review can be rejected.");
+
+        public static readonly Error CannotMarkPaid =
+            Error.Conflict("Invoice.CannotMarkPaid", "Only approved or overdue invoices can be marked as paid.");
+    }
+
+    public static class Supplier
+    {
+        public static readonly Error NotFound =
+            Error.NotFound("Supplier.NotFound", "Supplier was not found.");
+
+        public static readonly Error NameRequired =
+            Error.Validation("Supplier.NameRequired", "Supplier name is required.");
+    }
+
+    public static class BankAccount
+    {
+        public static readonly Error NotFound =
+            Error.NotFound("BankAccount.NotFound", "Bank account was not found.");
+    }
+
+    public static class BankTransaction
+    {
+        public static readonly Error NotFound =
+            Error.NotFound("BankTransaction.NotFound", "Bank transaction was not found.");
+    }
+
+    public static class Category
+    {
+        public static readonly Error NotFound =
+            Error.NotFound("Category.NotFound", "Category was not found.");
+
+        public static readonly Error NameRequired =
+            Error.Validation("Category.NameRequired", "Category name is required.");
+    }
+
+    public static class Document
+    {
+        public static readonly Error NotFound =
+            Error.NotFound("Document.NotFound", "Document was not found.");
+    }
+
+    public static class Alert
+    {
+        public static readonly Error NotFound =
+            Error.NotFound("Alert.NotFound", "Alert was not found.");
+    }
+
+    public static class AlertRule
+    {
+        public static readonly Error NotFound =
+            Error.NotFound("AlertRule.NotFound", "Alert rule was not found.");
+
+        public static readonly Error NameRequired =
+            Error.Validation("AlertRule.NameRequired", "Alert rule name is required.");
+    }
+}

@@ -1,0 +1,9 @@
+<div class="text-center text-muted py-4">
+    <i class="bi @Icon fs-1 d-block mb-2"></i>
+    <p class="mb-0">@Message</p>
+</div>
+
+@code {
+    [Parameter] public string Message { get; set; } = "Sem dados para mostrar.";
+    [Parameter] public string Icon { get; set; } = "bi-inbox";
+}

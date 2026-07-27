@@ -1,0 +1,69 @@
+@page "/admin/tenants"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using Fincheck.Application.Features.Admin
+@inject IMediator Mediator
+
+<PageTitle>Tenants</PageTitle>
+
+<h3 class="mb-3">Administração — Tenants</h3>
+
+<ResultAlert ErrorMessage="@_error" />
+
+@if (_loading)
+{
+    <LoadingSpinner />
+}
+else
+{
+    <div class="card">
+        <div class="card-body p-0">
+            @if (_items is null || _items.Count == 0)
+            {
+                <EmptyState Message="Nenhum tenant registado." Icon="bi-buildings" />
+            }
+            else
+            {
+                <table class="table table-striped mb-0">
+                    <thead>
+                        <tr>
+                            <th>Nome</th>
+                            <th>Schema</th>
+                            <th>Plano</th>
+                            <th>Estado</th>
+                            <th>Criado</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var t in _items)
+                        {
+                            <tr>
+                                <td>@t.Name</td>
+                                <td><code>@t.SchemaName</code></td>
+                                <td>@t.Plan</td>
+                                <td><span class="badge text-bg-secondary">@t.Status</span></td>
+                                <td>@t.CreatedAt.ToLocalTime().ToString("d")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private bool _loading = true;
+    private string? _error;
+    private IReadOnlyList<TenantDto>? _items;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var result = await Mediator.Send(new ListTenantsQuery());
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+            _items = result.Value;
+        _loading = false;
+    }
+}

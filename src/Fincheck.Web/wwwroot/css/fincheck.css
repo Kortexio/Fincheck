@@ -1,0 +1,160 @@
+/* Fincheck PME — brand overrides for AdminLTE 4
+   Professional finance palette: deep teal / navy (not purple, not cream/terracotta)
+*/
+
+:root {
+  /* Primary — deep teal */
+  --fc-primary: #0d7377;
+  --fc-primary-rgb: 13, 115, 119;
+  --fc-primary-hover: #095c5f;
+  --fc-primary-subtle: #e6f4f4;
+
+  /* Navy — secondary / sidebar */
+  --fc-navy: #0a2540;
+  --fc-navy-rgb: 10, 37, 64;
+  --fc-navy-mid: #123458;
+  --fc-navy-soft: #1b4a6e;
+
+  /* Surfaces */
+  --fc-bg: #f4f7f9;
+  --fc-surface: #ffffff;
+  --fc-border: #d7e0e7;
+  --fc-muted: #5a6b7a;
+
+  /* Semantic */
+  --fc-success: #1a7a4c;
+  --fc-warning: #b87a12;
+  --fc-danger: #b42318;
+  --fc-info: #1a6f9a;
+
+  /* Bootstrap / AdminLTE bridge */
+  --bs-primary: var(--fc-primary);
+  --bs-primary-rgb: var(--fc-primary-rgb);
+  --bs-link-color: var(--fc-primary);
+  --bs-link-hover-color: var(--fc-primary-hover);
+}
+
+body {
+  background-color: var(--fc-bg);
+  color: var(--fc-navy);
+}
+
+/* Brand mark */
+.fc-brand {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--fc-navy);
+}
+
+.fc-brand .fc-brand-accent {
+  color: var(--fc-primary);
+}
+
+/* Sidebar — navy finance look */
+.app-sidebar,
+.sidebar-wrapper {
+  background-color: var(--fc-navy) !important;
+}
+
+.app-sidebar .nav-link,
+.sidebar-menu .nav-link {
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.app-sidebar .nav-link:hover,
+.app-sidebar .nav-link.active,
+.sidebar-menu .nav-link:hover,
+.sidebar-menu .nav-link.active {
+  color: #fff;
+  background-color: rgba(13, 115, 119, 0.35);
+}
+
+.app-sidebar .sidebar-brand,
+.app-sidebar .brand-link {
+  color: #fff !important;
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+/* Header / navbar */
+.app-header,
+.main-header {
+  background-color: var(--fc-surface);
+  border-bottom: 1px solid var(--fc-border);
+}
+
+/* Primary actions */
+.btn-primary {
+  --bs-btn-bg: var(--fc-primary);
+  --bs-btn-border-color: var(--fc-primary);
+  --bs-btn-hover-bg: var(--fc-primary-hover);
+  --bs-btn-hover-border-color: var(--fc-primary-hover);
+  --bs-btn-active-bg: var(--fc-primary-hover);
+  --bs-btn-active-border-color: var(--fc-primary-hover);
+}
+
+.btn-outline-primary {
+  --bs-btn-color: var(--fc-primary);
+  --bs-btn-border-color: var(--fc-primary);
+  --bs-btn-hover-bg: var(--fc-primary);
+  --bs-btn-hover-border-color: var(--fc-primary);
+  --bs-btn-active-bg: var(--fc-primary-hover);
+  --bs-btn-active-border-color: var(--fc-primary-hover);
+}
+
+/* Cards / content panels */
+.app-content .card,
+.content-wrapper .card {
+  border-color: var(--fc-border);
+  box-shadow: 0 1px 2px rgba(10, 37, 64, 0.04);
+}
+
+.card-header {
+  background-color: var(--fc-surface);
+  border-bottom-color: var(--fc-border);
+  color: var(--fc-navy);
+  font-weight: 600;
+}
+
+/* KPI / metric emphasis */
+.fc-metric-value {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: var(--fc-navy);
+  letter-spacing: -0.02em;
+}
+
+.fc-metric-label {
+  color: var(--fc-muted);
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* Tables */
+.table thead th {
+  color: var(--fc-muted);
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  border-bottom-color: var(--fc-border);
+}
+
+/* Focus ring — teal */
+:focus-visible {
+  outline: 2px solid var(--fc-primary);
+  outline-offset: 2px;
+}
+
+/* Guest / login shell */
+.login-page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+}
+
+.login-box {
+  width: 100%;
+  max-width: 420px;
+}

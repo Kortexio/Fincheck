@@ -1,0 +1,48 @@
+@page "/reports"
+@attribute [Authorize]
+@rendermode InteractiveServer
+
+<PageTitle>Relatórios</PageTitle>
+
+<h3 class="mb-3">Relatórios</h3>
+
+<div class="row">
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">Transações (CSV)</h3>
+            </div>
+            <div class="card-body">
+                <p class="text-muted">Exportar transações do período selecionado em CSV.</p>
+                <a class="btn btn-primary" href="/api/reports/transactions.csv" target="_blank">
+                    <i class="bi bi-download me-1"></i>Descarregar CSV
+                </a>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">Cash flow (PDF)</h3>
+            </div>
+            <div class="card-body">
+                <p class="text-muted">Relatório mensal de cash flow em PDF.</p>
+                <a class="btn btn-primary" href="@CashFlowPdfUrl" target="_blank">
+                    <i class="bi bi-filetype-pdf me-1"></i>Descarregar PDF
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private string CashFlowPdfUrl
+    {
+        get
+        {
+            var end = DateOnly.FromDateTime(DateTime.Today);
+            var start = end.AddMonths(-1);
+            return $"/api/reports/cashflow.pdf?periodStart={start:yyyy-MM-dd}&periodEnd={end:yyyy-MM-dd}";
+        }
+    }
+}

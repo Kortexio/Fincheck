@@ -1,0 +1,161 @@
+using Fincheck.Application.Abstractions;
+using Fincheck.Application.Abstractions.Ports;
+using Fincheck.Application.Abstractions.Repositories;
+using Fincheck.Application.Authorization;
+using Fincheck.Application.Common;
+using Fincheck.Application.DTOs;
+using Fincheck.Domain.Entities;
+using Fincheck.Domain.Enums;
+using Fincheck.Domain.ValueObjects;
+using Fincheck.Shared;
+using MediatR;
+
+namespace Fincheck.Application.Features.CashFlow;
+
+[RequirePermission(Permission.ViewCashFlow)]
+public sealed record GetCashFlowDashboardQuery : IRequest<Result<CashFlowDashboardDto>>;
+
+public sealed class GetCashFlowDashboardQueryHandler : IRequestHandler<GetCashFlowDashboardQuery, Result<CashFlowDashboardDto>>
+{
+    private readonly IBankAccountRepository _accounts;
+    private readonly IInvoiceRepository _invoices;
+    private readonly ICashFlowForecastRepository _forecasts;
+    private readonly IBankTransactionRepository _transactions;
+    private readonly ITenantContext _tenantContext;
+    private readonly IClock _clock;
+
+    public GetCashFlowDashboardQueryHandler(
+        IBankAccountRepository accounts,
+        IInvoiceRepository invoices,
+        ICashFlowForecastRepository forecasts,
+        IBankTransactionRepository transactions,
+        ITenantContext tenantContext,
+        IClock clock)
+    {
+        _accounts = accounts;
+        _invoices = invoices;
+        _forecasts = forecasts;
+        _transactions = transactions;
+        _tenantContext = tenantContext;
+        _clock = clock;
+    }
+
+    public async Task<Result<CashFlowDashboardDto>> Handle(GetCashFlowDashboardQuery request, CancellationToken cancellationToken)
+    {
+        if (!_tenantContext.HasTenant)
+            return Result.Failure<CashFlowDashboardDto>(ApplicationErrors.Common.TenantRequired);
+
+        var accounts = await _accounts.ListByTenantAsync(_tenantContext.TenantId, cancellationToken);
+        var currency = accounts.FirstOrDefault()?.Currency ?? Currency.EUR;
+        var totalBalance = accounts.Where(a => a.Currency == currency).Sum(a => a.Balance.Amount);
+
+        var dueBefore = _clock.Today.AddDays(7);
+        var commitments = (await _invoices.ListAsync(_tenantContext.TenantId, InvoiceStatus.Approved, dueBefore, cancellationToken))
+            .Where(i => i.Total.Currency == currency)
+            .Sum(i => i.Total.Amount);
+
+        var from = _clock.Today.AddDays(-30);
+        var recent = await _transactions.ListByPeriodAsync(_tenantContext.TenantId, from, _clock.Today, cancellationToken);
+        var dailyOutflow = recent
+            .Where(t => t.Amount.Currency == currency && t.Amount.Amount < 0)
+            .Sum(t => Math.Abs(t.Amount.Amount)) / 30m;
+
+        var runwayDays = dailyOutflow <= 0
+            ? 365
+            : (int)Math.Floor(Math.Max(totalBalance, 0) / dailyOutflow);
+
+        var forecast = await _forecasts.GetLatestAsync(_tenantContext.TenantId, cancellationToken);
+
+        return Result.Success(new CashFlowDashboardDto(
+            totalBalance,
+            currency.ToString(),
+            runwayDays,
+            commitments,
+            forecast?.ProjectedBalance.Amount ?? totalBalance,
+            forecast?.GeneratedAt));
+    }
+}
+
+[RequirePermission(Permission.ViewCashFlow)]
+public sealed record GenerateCashFlowForecastCommand(int HorizonDays = 30) : IRequest<Result<Guid>>;
+
+public sealed class GenerateCashFlowForecastCommandHandler : IRequestHandler<GenerateCashFlowForecastCommand, Result<Guid>>
+{
+    private readonly IAiInsightGenerator _ai;
+    private readonly ICashFlowForecastRepository _forecasts;
+    private readonly ITenantContext _tenantContext;
+    private readonly IUnitOfWork _uow;
+
+    public GenerateCashFlowForecastCommandHandler(
+        IAiInsightGenerator ai,
+        ICashFlowForecastRepository forecasts,
+        ITenantContext tenantContext,
+        IUnitOfWork uow)
+    {
+        _ai = ai;
+        _forecasts = forecasts;
+        _tenantContext = tenantContext;
+        _uow = uow;
+    }
+
+    public async Task<Result<Guid>> Handle(GenerateCashFlowForecastCommand request, CancellationToken cancellationToken)
+    {
+        if (!_tenantContext.HasTenant)
+            return Result.Failure<Guid>(ApplicationErrors.Common.TenantRequired);
+
+        var result = await _ai.ForecastCashFlowAsync(_tenantContext.TenantId, request.HorizonDays, cancellationToken);
+        var confidence = ConfidenceScore.Create(result.Confidence);
+        if (confidence.IsFailure)
+            return Result.Failure<Guid>(confidence.Error);
+
+        var forecast = CashFlowForecast.Create(
+            _tenantContext.TenantId,
+            result.HorizonDays,
+            Money.FromSigned(result.ProjectedBalance, result.Currency),
+            confidence.Value);
+
+        await _forecasts.AddAsync(forecast, cancellationToken);
+        await _uow.SaveChangesAsync(cancellationToken);
+        return Result.Success(forecast.Id.Value);
+    }
+}
+
+[RequirePermission(Permission.ViewCashFlow)]
+public sealed record GetInflowsOutflowsQuery(DateOnly PeriodStart, DateOnly PeriodEnd)
+    : IRequest<Result<InflowsOutflowsDto>>;
+
+public sealed class GetInflowsOutflowsQueryHandler : IRequestHandler<GetInflowsOutflowsQuery, Result<InflowsOutflowsDto>>
+{
+    private readonly IBankTransactionRepository _transactions;
+    private readonly ITenantContext _tenantContext;
+
+    public GetInflowsOutflowsQueryHandler(IBankTransactionRepository transactions, ITenantContext tenantContext)
+    {
+        _transactions = transactions;
+        _tenantContext = tenantContext;
+    }
+
+    public async Task<Result<InflowsOutflowsDto>> Handle(GetInflowsOutflowsQuery request, CancellationToken cancellationToken)
+    {
+        if (!_tenantContext.HasTenant)
+            return Result.Failure<InflowsOutflowsDto>(ApplicationErrors.Common.TenantRequired);
+
+        var txs = await _transactions.ListByPeriodAsync(
+            _tenantContext.TenantId,
+            request.PeriodStart,
+            request.PeriodEnd,
+            cancellationToken);
+
+        var currency = txs.FirstOrDefault()?.Amount.Currency ?? Currency.EUR;
+        var inflows = txs.Where(t => t.Amount.Currency == currency && t.Amount.Amount > 0).Sum(t => t.Amount.Amount);
+        var outflows = txs.Where(t => t.Amount.Currency == currency && t.Amount.Amount < 0).Sum(t => Math.Abs(t.Amount.Amount));
+
+        return Result.Success(new InflowsOutflowsDto(
+            request.PeriodStart,
+            request.PeriodEnd,
+            inflows,
+            outflows,
+            inflows - outflows,
+            currency.ToString()));
+    }
+}

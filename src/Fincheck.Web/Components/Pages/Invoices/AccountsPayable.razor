@@ -1,0 +1,68 @@
+@page "/invoices/payable"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using Fincheck.Application.Features.Invoices
+@inject IMediator Mediator
+
+<PageTitle>Contas a Pagar</PageTitle>
+
+<h3 class="mb-3">Contas a Pagar</h3>
+
+<ResultAlert ErrorMessage="@_error" />
+
+@if (_loading)
+{
+    <LoadingSpinner />
+}
+else
+{
+    <div class="card">
+        <div class="card-header">
+            <h3 class="card-title">Faturas aprovadas por pagar</h3>
+        </div>
+        <div class="card-body p-0">
+            @if (_items is null || _items.Count == 0)
+            {
+                <EmptyState Message="Não há contas a pagar neste momento." Icon="bi-cash-stack" />
+            }
+            else
+            {
+                <table class="table table-striped mb-0">
+                    <thead>
+                        <tr>
+                            <th>Vencimento</th>
+                            <th class="text-end">Total</th>
+                            <th>Estado</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var inv in _items)
+                        {
+                            <tr>
+                                <td>@inv.DueDate.ToString("d")</td>
+                                <td class="text-end">@inv.Total.ToString("N2") @inv.Currency</td>
+                                <td><span class="badge text-bg-info">@inv.Status</span></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private bool _loading = true;
+    private string? _error;
+    private IReadOnlyList<InvoiceDto>? _items;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var result = await Mediator.Send(new GetAccountsPayableQuery());
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+            _items = result.Value;
+        _loading = false;
+    }
+}

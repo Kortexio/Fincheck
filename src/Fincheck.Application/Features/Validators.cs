@@ -1,0 +1,61 @@
+using Fincheck.Application.Features.Categories;
+using Fincheck.Application.Features.Invoices;
+using Fincheck.Application.Features.Team;
+using Fincheck.Application.Features.Tenants;
+using FluentValidation;
+
+namespace Fincheck.Application.Features;
+
+public sealed class RegisterTenantCommandValidator : AbstractValidator<RegisterTenantCommand>
+{
+    public RegisterTenantCommandValidator()
+    {
+        RuleFor(x => x.CompanyName)
+            .NotEmpty().WithMessage("Company name is required.")
+            .MaximumLength(200);
+
+        RuleFor(x => x.OwnerEmail)
+            .NotEmpty().WithMessage("Owner email is required.")
+            .EmailAddress().WithMessage("Owner email is invalid.");
+
+        RuleFor(x => x.OwnerPassword)
+            .NotEmpty().WithMessage("Owner password is required.")
+            .MinimumLength(8).WithMessage("Password must be at least 8 characters.");
+    }
+}
+
+public sealed class CreateCategoryCommandValidator : AbstractValidator<CreateCategoryCommand>
+{
+    public CreateCategoryCommandValidator()
+    {
+        RuleFor(x => x.Name)
+            .NotEmpty().WithMessage("Category name is required.")
+            .MaximumLength(100);
+
+        RuleFor(x => x.Color)
+            .MaximumLength(32)
+            .When(x => x.Color is not null);
+    }
+}
+
+public sealed class InviteMemberCommandValidator : AbstractValidator<InviteMemberCommand>
+{
+    public InviteMemberCommandValidator()
+    {
+        RuleFor(x => x.Email)
+            .NotEmpty().WithMessage("Email is required.")
+            .EmailAddress().WithMessage("Email is invalid.");
+
+        RuleFor(x => x.RoleName)
+            .NotEmpty().WithMessage("Role name is required.");
+    }
+}
+
+public sealed class ApproveInvoiceCommandValidator : AbstractValidator<ApproveInvoiceCommand>
+{
+    public ApproveInvoiceCommandValidator()
+    {
+        RuleFor(x => x.InvoiceId)
+            .NotEmpty().WithMessage("Invoice id is required.");
+    }
+}

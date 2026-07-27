@@ -1,0 +1,116 @@
+@page "/team"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using Fincheck.Application.Features.Team
+@inject IMediator Mediator
+
+<PageTitle>Equipa</PageTitle>
+
+<h3 class="mb-3">Equipa</h3>
+
+<ResultAlert ErrorMessage="@_error" SuccessMessage="@_success" />
+
+<div class="row">
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">Convidar membro</h3>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <label class="form-label">Email</label>
+                    <InputText class="form-control" @bind-Value="_email" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Função</label>
+                    <InputSelect class="form-select" @bind-Value="_role">
+                        <option value="Owner">Owner</option>
+                        <option value="Admin">Admin</option>
+                        <option value="Accountant">Accountant</option>
+                        <option value="Viewer">Viewer</option>
+                    </InputSelect>
+                </div>
+                <button class="btn btn-primary" @onclick="Invite" disabled="@_busy">Convidar</button>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-8">
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">Membros</h3>
+            </div>
+            <div class="card-body p-0">
+                @if (_loading)
+                {
+                    <LoadingSpinner />
+                }
+                else if (_members is null || _members.Count == 0)
+                {
+                    <EmptyState Message="Ainda não há membros." Icon="bi-people" />
+                }
+                else
+                {
+                    <table class="table table-striped mb-0">
+                        <thead>
+                            <tr>
+                                <th>Email</th>
+                                <th>Função</th>
+                                <th>Estado</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var m in _members)
+                            {
+                                <tr>
+                                    <td>@m.Email</td>
+                                    <td>@m.RoleName</td>
+                                    <td><span class="badge text-bg-secondary">@m.Status</span></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private bool _loading = true;
+    private bool _busy;
+    private string? _error;
+    private string? _success;
+    private string _email = string.Empty;
+    private string _role = "Viewer";
+    private IReadOnlyList<MembershipDto>? _members;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        var result = await Mediator.Send(new ListMembersQuery());
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+            _members = result.Value;
+        _loading = false;
+    }
+
+    private async Task Invite()
+    {
+        _busy = true;
+        _error = null;
+        _success = null;
+        var result = await Mediator.Send(new InviteMemberCommand(_email, _role));
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+        {
+            _success = "Convite enviado.";
+            _email = string.Empty;
+            await LoadAsync();
+        }
+        _busy = false;
+    }
+}

@@ -1,0 +1,104 @@
+@page "/banking/accounts"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using Fincheck.Application.Features.Banking
+@inject IMediator Mediator
+@inject NavigationManager Navigation
+
+<PageTitle>Contas Bancárias</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h3 class="mb-0">Contas Bancárias</h3>
+    <button class="btn btn-primary" @onclick="ConnectBank" disabled="@_busy">
+        <i class="bi bi-plus-lg me-1"></i>Ligar banco
+    </button>
+</div>
+
+<ResultAlert ErrorMessage="@_error" SuccessMessage="@_success" />
+
+@if (_loading)
+{
+    <LoadingSpinner />
+}
+else
+{
+    <div class="card">
+        <div class="card-header">
+            <h3 class="card-title">Contas ligadas</h3>
+        </div>
+        <div class="card-body p-0">
+            @if (_accounts is null || _accounts.Count == 0)
+            {
+                <EmptyState Message="Ainda não tem contas bancárias ligadas." Icon="bi-bank" />
+            }
+            else
+            {
+                <table class="table table-striped mb-0">
+                    <thead>
+                        <tr>
+                            <th>Banco</th>
+                            <th>IBAN</th>
+                            <th>Moeda</th>
+                            <th class="text-end">Saldo</th>
+                            <th>Última sync</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var a in _accounts)
+                        {
+                            <tr>
+                                <td>@a.BankName</td>
+                                <td><code>@a.Iban</code></td>
+                                <td>@a.Currency</td>
+                                <td class="text-end">@a.Balance.ToString("N2")</td>
+                                <td>@(a.LastSyncedAt?.ToLocalTime().ToString("g") ?? "—")</td>
+                                <td class="text-end">
+                                    <a class="btn btn-sm btn-outline-secondary" href="@($"/banking/reconnect?accountId={a.Id}")">
+                                        Reconectar
+                                    </a>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private bool _loading = true;
+    private bool _busy;
+    private string? _error;
+    private string? _success;
+    private IReadOnlyList<BankAccountDto>? _accounts;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        var result = await Mediator.Send(new ListBankAccountsQuery());
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+            _accounts = result.Value;
+        _loading = false;
+    }
+
+    private async Task ConnectBank()
+    {
+        _busy = true;
+        _error = null;
+        _success = null;
+        var result = await Mediator.Send(new StartBankConnectionCommand("EnableBanking"));
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else if (!string.IsNullOrWhiteSpace(result.Value))
+            Navigation.NavigateTo(result.Value, forceLoad: true);
+        else
+            _success = "Ligação iniciada.";
+        _busy = false;
+    }
+}

@@ -1,0 +1,20 @@
+@if (!string.IsNullOrWhiteSpace(ErrorMessage))
+{
+    <div class="callout callout-danger">
+        <h5><i class="bi bi-exclamation-triangle me-1"></i>Erro</h5>
+        <p class="mb-0">@ErrorMessage</p>
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(SuccessMessage))
+{
+    <div class="callout callout-success">
+        <h5><i class="bi bi-check-circle me-1"></i>Sucesso</h5>
+        <p class="mb-0">@SuccessMessage</p>
+    </div>
+}
+
+@code {
+    [Parameter] public string? ErrorMessage { get; set; }
+    [Parameter] public string? SuccessMessage { get; set; }
+}

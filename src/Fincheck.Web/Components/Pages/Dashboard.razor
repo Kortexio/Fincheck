@@ -1,0 +1,149 @@
+@page "/dashboard"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using Fincheck.Application.Features.Dashboard
+@using Fincheck.Application.Features.CashFlow
+@inject IMediator Mediator
+@inject Fincheck.Web.Tenancy.BlazorTenantInitializer TenantInitializer
+
+<PageTitle>Dashboard</PageTitle>
+
+<h3 class="mb-3">Dashboard</h3>
+
+<ResultAlert ErrorMessage="@_error" />
+
+@if (_loading)
+{
+    <LoadingSpinner />
+}
+else if (_summary is not null)
+{
+    <div class="row">
+        <div class="col-lg-3 col-6">
+            <div class="small-box text-bg-primary">
+                <div class="inner">
+                    <h3>@_summary.TotalBalance.ToString("N2")</h3>
+                    <p>Saldo total (@_summary.Currency)</p>
+                </div>
+                <div class="icon"><i class="bi bi-wallet2"></i></div>
+            </div>
+        </div>
+        <div class="col-lg-3 col-6">
+            <div class="small-box text-bg-success">
+                <div class="inner">
+                    <h3>@_summary.RunwayDays</h3>
+                    <p>Runway (dias)</p>
+                </div>
+                <div class="icon"><i class="bi bi-hourglass-split"></i></div>
+            </div>
+        </div>
+        <div class="col-lg-3 col-6">
+            <div class="small-box text-bg-warning">
+                <div class="inner">
+                    <h3>@_summary.UnreadAlerts</h3>
+                    <p>Alertas</p>
+                </div>
+                <div class="icon"><i class="bi bi-bell"></i></div>
+                <a href="/alerts" class="small-box-footer link-dark link-underline-opacity-0">
+                    Ver alertas <i class="bi bi-link-45deg"></i>
+                </a>
+            </div>
+        </div>
+        <div class="col-lg-3 col-6">
+            <div class="small-box text-bg-danger">
+                <div class="inner">
+                    <h3>@_summary.PendingInvoices</h3>
+                    <p>Faturas pendentes</p>
+                </div>
+                <div class="icon"><i class="bi bi-file-earmark-text"></i></div>
+                <a href="/invoices/review" class="small-box-footer link-light link-underline-opacity-0">
+                    Rever <i class="bi bi-link-45deg"></i>
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <div class="row">
+        <div class="col-md-4">
+            <div class="info-box">
+                <span class="info-box-icon text-bg-info"><i class="bi bi-question-circle"></i></span>
+                <div class="info-box-content">
+                    <span class="info-box-text">Sem categoria</span>
+                    <span class="info-box-number">@_summary.UncategorizedTransactions</span>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="info-box">
+                <span class="info-box-icon text-bg-primary"><i class="bi bi-graph-up"></i></span>
+                <div class="info-box-content">
+                    <span class="info-box-text">Previsão 30 dias</span>
+                    <span class="info-box-number">@_summary.Forecast30Days.ToString("N2") @_summary.Currency</span>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="info-box">
+                <span class="info-box-icon text-bg-success"><i class="bi bi-arrow-down-up"></i></span>
+                <div class="info-box-content">
+                    <span class="info-box-text">Entradas / Saídas (30d)</span>
+                    @if (_flows is not null)
+                    {
+                        <span class="info-box-number">+@_flows.Inflows.ToString("N0") / -@_flows.Outflows.ToString("N0")</span>
+                    }
+                    else
+                    {
+                        <span class="info-box-number text-muted">—</span>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h3 class="card-title">Entradas e saídas</h3>
+        </div>
+        <div class="card-body">
+            <div class="callout callout-info mb-0">
+                <p class="mb-0">Gráfico de entradas/saídas — placeholder. Integração de charts na próxima iteração.</p>
+                @if (_flows is not null)
+                {
+                    <p class="mb-0 mt-2">
+                        Entradas: <strong>@_flows.Inflows.ToString("N2")</strong> ·
+                        Saídas: <strong>@_flows.Outflows.ToString("N2")</strong> ·
+                        Líquido: <strong>@_flows.Net.ToString("N2")</strong> @_flows.Currency
+                    </p>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private bool _loading = true;
+    private string? _error;
+    private DashboardSummaryDto? _summary;
+    private InflowsOutflowsDto? _flows;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await TenantInitializer.EnsureAsync();
+
+        var result = await Mediator.Send(new GetDashboardSummaryQuery());
+        if (result.IsFailure)
+        {
+            _error = result.Error.ToString();
+            _loading = false;
+            return;
+        }
+
+        _summary = result.Value;
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var flows = await Mediator.Send(new GetInflowsOutflowsQuery(today.AddDays(-30), today));
+        if (flows.IsSuccess)
+            _flows = flows.Value;
+
+        _loading = false;
+    }
+}

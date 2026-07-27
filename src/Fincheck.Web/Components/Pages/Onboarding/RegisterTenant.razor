@@ -1,0 +1,93 @@
+@page "/onboarding/tenant"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using System.ComponentModel.DataAnnotations
+@using Fincheck.Application.Features.Tenants
+@using Microsoft.AspNetCore.Components.Authorization
+@inject IMediator Mediator
+@inject NavigationManager Navigation
+@inject AuthenticationStateProvider AuthState
+
+<PageTitle>Registar empresa</PageTitle>
+
+<h3 class="mb-3">Onboarding — Registar empresa</h3>
+
+<ResultAlert ErrorMessage="@_error" SuccessMessage="@_success" />
+
+<div class="card" style="max-width: 520px;">
+    <div class="card-header">
+        <h3 class="card-title">Dados da empresa</h3>
+    </div>
+    <div class="card-body">
+        <EditForm Model="_model" OnValidSubmit="SubmitAsync">
+            <DataAnnotationsValidator />
+            <ValidationSummary class="text-danger" />
+            <div class="mb-3">
+                <label class="form-label">Nome da empresa</label>
+                <InputText class="form-control" @bind-Value="_model.CompanyName" />
+                <ValidationMessage For="() => _model.CompanyName" />
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Email do proprietário</label>
+                <InputText class="form-control" @bind-Value="_model.OwnerEmail" />
+                <ValidationMessage For="() => _model.OwnerEmail" />
+            </div>
+            <p class="small text-muted">
+                A palavra-passe já foi definida no registo da conta. Este passo cria o tenant e associa-o à sua conta.
+            </p>
+            <button type="submit" class="btn btn-primary" disabled="@_busy">
+                @(_busy ? "A criar..." : "Criar empresa")
+            </button>
+        </EditForm>
+    </div>
+</div>
+
+@code {
+    private readonly Model _model = new();
+    private bool _busy;
+    private string? _error;
+    private string? _success;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthState.GetAuthenticationStateAsync();
+        var email = state.User.Identity?.Name
+            ?? state.User.FindFirst(System.Security.Claims.ClaimTypes.Email)?.Value;
+        if (!string.IsNullOrWhiteSpace(email))
+            _model.OwnerEmail = email;
+    }
+
+    private async Task SubmitAsync()
+    {
+        _busy = true;
+        _error = null;
+        _success = null;
+
+        // Password is unused when the user is already authenticated; pass a placeholder.
+        var result = await Mediator.Send(new RegisterTenantCommand(
+            _model.CompanyName,
+            _model.OwnerEmail,
+            "N/A"));
+
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+        {
+            _success = "Empresa criada com sucesso.";
+            Navigation.NavigateTo("/dashboard");
+        }
+
+        _busy = false;
+    }
+
+    private sealed class Model
+    {
+        [Required(ErrorMessage = "Indique o nome da empresa.")]
+        [StringLength(200)]
+        public string CompanyName { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Indique o email.")]
+        [EmailAddress]
+        public string OwnerEmail { get; set; } = string.Empty;
+    }
+}

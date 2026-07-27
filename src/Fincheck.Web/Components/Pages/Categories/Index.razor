@@ -1,0 +1,121 @@
+@page "/categories"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using Fincheck.Application.Features.Categories
+@inject IMediator Mediator
+
+<PageTitle>Categorias</PageTitle>
+
+<h3 class="mb-3">Categorias</h3>
+
+<ResultAlert ErrorMessage="@_error" SuccessMessage="@_success" />
+
+<div class="row">
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">Nova categoria</h3>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <label class="form-label">Nome</label>
+                    <InputText class="form-control" @bind-Value="_name" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Cor</label>
+                    <InputText class="form-control" @bind-Value="_color" placeholder="#0d7377" />
+                </div>
+                <button class="btn btn-primary" @onclick="CreateAsync" disabled="@_busy">
+                    Criar
+                </button>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-8">
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">Lista</h3>
+            </div>
+            <div class="card-body p-0">
+                @if (_loading)
+                {
+                    <LoadingSpinner />
+                }
+                else if (_items is null || _items.Count == 0)
+                {
+                    <EmptyState Message="Ainda não existem categorias." Icon="bi-tags" />
+                }
+                else
+                {
+                    <table class="table table-striped mb-0">
+                        <thead>
+                            <tr>
+                                <th>Nome</th>
+                                <th>Cor</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var c in _items)
+                            {
+                                <tr>
+                                    <td>@c.Name</td>
+                                    <td>
+                                        @if (!string.IsNullOrWhiteSpace(c.Color))
+                                        {
+                                            <span class="badge" style="background-color:@c.Color">@c.Color</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted">—</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private bool _loading = true;
+    private bool _busy;
+    private string? _error;
+    private string? _success;
+    private string _name = string.Empty;
+    private string? _color;
+    private IReadOnlyList<CategoryDto>? _items;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        var result = await Mediator.Send(new ListCategoriesQuery());
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+            _items = result.Value;
+        _loading = false;
+    }
+
+    private async Task CreateAsync()
+    {
+        _busy = true;
+        _error = null;
+        _success = null;
+        var result = await Mediator.Send(new CreateCategoryCommand(_name, _color));
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+        {
+            _success = "Categoria criada.";
+            _name = string.Empty;
+            _color = null;
+            await LoadAsync();
+        }
+        _busy = false;
+    }
+}

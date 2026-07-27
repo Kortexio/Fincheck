@@ -1,0 +1,73 @@
+@page "/invoices"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using Fincheck.Application.Features.Invoices
+@inject IMediator Mediator
+
+<PageTitle>Faturas</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h3 class="mb-0">Faturas</h3>
+    <div>
+        <a class="btn btn-outline-primary me-2" href="/invoices/review">Revisão</a>
+        <a class="btn btn-outline-secondary" href="/invoices/payable">Contas a pagar</a>
+    </div>
+</div>
+
+<ResultAlert ErrorMessage="@_error" />
+
+@if (_loading)
+{
+    <LoadingSpinner />
+}
+else
+{
+    <div class="card">
+        <div class="card-body p-0">
+            @if (_items is null || _items.Count == 0)
+            {
+                <EmptyState Message="Sem faturas." Icon="bi-file-earmark-text" />
+            }
+            else
+            {
+                <table class="table table-striped mb-0">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Vencimento</th>
+                            <th class="text-end">Total</th>
+                            <th>Estado</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var inv in _items)
+                        {
+                            <tr>
+                                <td><code>@inv.Id.ToString()[..8]…</code></td>
+                                <td>@inv.DueDate.ToString("d")</td>
+                                <td class="text-end">@inv.Total.ToString("N2") @inv.Currency</td>
+                                <td><span class="badge text-bg-secondary">@inv.Status</span></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private bool _loading = true;
+    private string? _error;
+    private IReadOnlyList<InvoiceDto>? _items;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var result = await Mediator.Send(new ListInvoicesQuery());
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+            _items = result.Value;
+        _loading = false;
+    }
+}

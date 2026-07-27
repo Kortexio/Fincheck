@@ -1,0 +1,31 @@
+## .NET
+bin/
+obj/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.vs/
+*.db
+*.db-shm
+*.db-wal
+Data/*.db*
+
+## Node
+node_modules/
+npm-debug.log*
+
+## Secrets / local
+appsettings.*.local.json
+*.pfx
+.env
+.DS_Store
+
+## IDE
+.idea/
+*.swp
+
+## Build
+**/wwwroot/lib/**/*.map
+publish/
+artifacts/

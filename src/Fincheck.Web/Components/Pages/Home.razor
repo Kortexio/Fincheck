@@ -1,0 +1,45 @@
+﻿@page "/"
+@using Microsoft.AspNetCore.Components.Authorization
+@inject NavigationManager Navigation
+@inject AuthenticationStateProvider AuthState
+
+<PageTitle>Fincheck PME</PageTitle>
+
+@if (_checking)
+{
+    <LoadingSpinner Message="A carregar..." />
+}
+else if (_isAuthenticated)
+{
+    <LoadingSpinner Message="A redirecionar para o dashboard..." />
+}
+else
+{
+    <div class="card">
+        <div class="card-body login-card-body">
+            <h1 class="h3 mb-3 fc-brand">Fincheck <span class="fc-brand-accent">PME</span></h1>
+            <p class="login-box-msg text-muted">
+                Gestão financeira inteligente para PMEs — cash flow, faturas e insights com IA.
+            </p>
+            <div class="d-grid gap-2">
+                <a class="btn btn-primary btn-lg" href="Account/Login">Entrar</a>
+                <a class="btn btn-outline-secondary" href="Account/Register">Registar</a>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private bool _checking = true;
+    private bool _isAuthenticated;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthState.GetAuthenticationStateAsync();
+        _isAuthenticated = state.User.Identity?.IsAuthenticated == true;
+        _checking = false;
+
+        if (_isAuthenticated)
+            Navigation.NavigateTo("/dashboard", forceLoad: false);
+    }
+}

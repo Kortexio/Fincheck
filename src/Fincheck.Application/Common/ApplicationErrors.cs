@@ -1,0 +1,93 @@
+using Fincheck.Shared;
+
+namespace Fincheck.Application.Common;
+
+public static class ApplicationErrors
+{
+    public static class Common
+    {
+        public static readonly Error Forbidden =
+            Error.Forbidden("Auth.Forbidden", "You are not allowed to perform this action.");
+
+        public static readonly Error Unauthorized =
+            Error.Forbidden("Auth.Unauthorized", "Authentication is required.");
+
+        public static readonly Error TenantRequired =
+            Error.Validation("Tenant.Required", "A tenant context is required for this operation.");
+
+        public static readonly Error Validation =
+            Error.Validation("Validation.Failed", "One or more validation errors occurred.");
+    }
+
+    public static class Tenant
+    {
+        public static readonly Error NotFound =
+            Error.NotFound("Tenant.NotFound", "Tenant was not found.");
+
+        public static Error ValidationFailed(string message) =>
+            Error.Validation("Tenant.Validation", message);
+    }
+
+    public static class Membership
+    {
+        public static readonly Error NotFound =
+            Error.NotFound("Membership.NotFound", "Membership was not found.");
+
+        public static readonly Error RoleNotFound =
+            Error.NotFound("Membership.RoleNotFound", "Role was not found.");
+    }
+
+    public static class Invoice
+    {
+        public static readonly Error NotFound =
+            Error.NotFound("Invoice.NotFound", "Invoice was not found.");
+    }
+
+    public static class Category
+    {
+        public static readonly Error NotFound =
+            Error.NotFound("Category.NotFound", "Category was not found.");
+    }
+
+    public static class BankAccount
+    {
+        public static readonly Error NotFound =
+            Error.NotFound("BankAccount.NotFound", "Bank account was not found.");
+    }
+
+    public static class BankTransaction
+    {
+        public static readonly Error NotFound =
+            Error.NotFound("BankTransaction.NotFound", "Bank transaction was not found.");
+    }
+
+    public static class BankConnection
+    {
+        public static readonly Error NotFound =
+            Error.NotFound("BankConnection.NotFound", "Bank connection was not found.");
+    }
+
+    public static class Alert
+    {
+        public static readonly Error NotFound =
+            Error.NotFound("Alert.NotFound", "Alert was not found.");
+    }
+
+    public static class AlertRule
+    {
+        public static readonly Error NotFound =
+            Error.NotFound("AlertRule.NotFound", "Alert rule was not found.");
+    }
+
+    public static class Document
+    {
+        public static readonly Error NotFound =
+            Error.NotFound("Document.NotFound", "Document was not found.");
+    }
+
+    public static class Subscription
+    {
+        public static readonly Error NotActive =
+            Error.Conflict("Subscription.NotActive", "Subscription is not active.");
+    }
+}

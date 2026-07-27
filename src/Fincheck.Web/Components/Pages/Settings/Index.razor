@@ -1,0 +1,70 @@
+@page "/settings"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using Fincheck.Application.Features.Tenants
+@inject IMediator Mediator
+
+<PageTitle>Definições</PageTitle>
+
+<h3 class="mb-3">Definições</h3>
+
+<ResultAlert ErrorMessage="@_error" />
+
+@if (_loading)
+{
+    <LoadingSpinner />
+}
+else if (_tenant is not null)
+{
+    <div class="card">
+        <div class="card-header">
+            <h3 class="card-title">Informação do tenant</h3>
+        </div>
+        <div class="card-body">
+            <dl class="row mb-0">
+                <dt class="col-sm-3">Empresa</dt>
+                <dd class="col-sm-9">@_tenant.Name</dd>
+                <dt class="col-sm-3">Schema</dt>
+                <dd class="col-sm-9"><code>@_tenant.SchemaName</code></dd>
+                <dt class="col-sm-3">Plano</dt>
+                <dd class="col-sm-9">@_tenant.Plan</dd>
+                <dt class="col-sm-3">Estado</dt>
+                <dd class="col-sm-9"><span class="badge text-bg-secondary">@_tenant.Status</span></dd>
+                <dt class="col-sm-3">Criado em</dt>
+                <dd class="col-sm-9">@_tenant.CreatedAt.ToLocalTime().ToString("g")</dd>
+            </dl>
+        </div>
+        <div class="card-footer">
+            <a class="btn btn-outline-primary" href="/onboarding/tenant">Registar / atualizar empresa</a>
+            <a class="btn btn-outline-secondary ms-2" href="/Account/Manage">Gerir conta</a>
+        </div>
+    </div>
+}
+else
+{
+    <div class="callout callout-warning">
+        <h5>Tenant não configurado</h5>
+        <p class="mb-2">Complete o onboarding para criar a sua empresa.</p>
+        <a class="btn btn-primary" href="/onboarding/tenant">Criar empresa</a>
+    </div>
+}
+
+@code {
+    private bool _loading = true;
+    private string? _error;
+    private TenantDto? _tenant;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var result = await Mediator.Send(new GetCurrentTenantQuery());
+        if (result.IsFailure)
+        {
+            // Tenant missing is expected before onboarding — show CTA, not hard error only.
+            if (!result.Error.Code.Contains("Tenant", StringComparison.OrdinalIgnoreCase))
+                _error = result.Error.ToString();
+        }
+        else
+            _tenant = result.Value;
+        _loading = false;
+    }
+}

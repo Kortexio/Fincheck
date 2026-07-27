@@ -1,0 +1,130 @@
+@page "/banking/transactions"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using Fincheck.Application.Features.Banking
+@inject IMediator Mediator
+
+<PageTitle>Transações</PageTitle>
+
+<h3 class="mb-3">Transações</h3>
+
+<ResultAlert ErrorMessage="@_error" />
+
+<div class="card mb-3">
+    <div class="card-body">
+        <div class="row g-2 align-items-end">
+            <div class="col-md-3">
+                <label class="form-label">De</label>
+                <InputDate class="form-control" @bind-Value="_from" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Até</label>
+                <InputDate class="form-control" @bind-Value="_to" />
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Pesquisar</label>
+                <InputText class="form-control" @bind-Value="_search" placeholder="Descrição..." />
+            </div>
+            <div class="col-md-2">
+                <button class="btn btn-primary w-100" @onclick="LoadAsync" disabled="@_loading">
+                    <i class="bi bi-funnel me-1"></i>Filtrar
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (_loading)
+{
+    <LoadingSpinner />
+}
+else
+{
+    <div class="card">
+        <div class="card-header d-flex justify-content-between">
+            <h3 class="card-title mb-0">Lista de transações</h3>
+            @if (_page is not null)
+            {
+                <span class="badge text-bg-secondary">@_page.TotalCount registos</span>
+            }
+        </div>
+        <div class="card-body p-0">
+            @if (_page is null || _page.Items.Count == 0)
+            {
+                <EmptyState Message="Nenhuma transação encontrada." Icon="bi-arrow-left-right" />
+            }
+            else
+            {
+                <table class="table table-striped mb-0">
+                    <thead>
+                        <tr>
+                            <th>Data</th>
+                            <th>Descrição</th>
+                            <th class="text-end">Montante</th>
+                            <th>Categoria</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var t in _page.Items)
+                        {
+                            <tr class="@(t.IsAnomaly ? "table-warning" : null)">
+                                <td>@t.BookedAt.ToLocalTime().ToString("d")</td>
+                                <td>@t.Description</td>
+                                <td class="text-end @(t.Amount < 0 ? "text-danger" : "text-success")">
+                                    @t.Amount.ToString("N2") @t.Currency
+                                </td>
+                                <td>
+                                    @if (t.IsCategorized)
+                                    {
+                                        <span class="badge text-bg-success">Categorizada</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge text-bg-secondary">Pendente</span>
+                                    }
+                                </td>
+                                <td>
+                                    @if (t.IsAnomaly)
+                                    {
+                                        <span class="badge text-bg-warning">Anomalia</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private bool _loading = true;
+    private string? _error;
+    private DateTime? _from = DateTime.Today.AddDays(-30);
+    private DateTime? _to = DateTime.Today;
+    private string? _search;
+    private PagedResult<BankTransactionDto>? _page;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        var result = await Mediator.Send(new ListTransactionsQuery(
+            From: _from is null ? null : DateOnly.FromDateTime(_from.Value),
+            To: _to is null ? null : DateOnly.FromDateTime(_to.Value),
+            Search: string.IsNullOrWhiteSpace(_search) ? null : _search.Trim(),
+            Page: 1,
+            PageSize: 50));
+
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+            _page = result.Value;
+
+        _loading = false;
+    }
+}

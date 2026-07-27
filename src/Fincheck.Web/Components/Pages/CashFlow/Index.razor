@@ -1,0 +1,108 @@
+@page "/cashflow"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using Fincheck.Application.Features.CashFlow
+@inject IMediator Mediator
+
+<PageTitle>Cash Flow</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h3 class="mb-0">Cash Flow</h3>
+    <button class="btn btn-primary" @onclick="GenerateForecast" disabled="@_busy">
+        <i class="bi bi-magic me-1"></i>Gerar previsão
+    </button>
+</div>
+
+<ResultAlert ErrorMessage="@_error" SuccessMessage="@_success" />
+
+@if (_loading)
+{
+    <LoadingSpinner />
+}
+else if (_data is not null)
+{
+    <div class="row">
+        <div class="col-md-3">
+            <div class="info-box">
+                <span class="info-box-icon text-bg-primary"><i class="bi bi-wallet2"></i></span>
+                <div class="info-box-content">
+                    <span class="info-box-text">Saldo</span>
+                    <span class="info-box-number">@_data.TotalBalance.ToString("N2") @_data.Currency</span>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="info-box">
+                <span class="info-box-icon text-bg-success"><i class="bi bi-hourglass"></i></span>
+                <div class="info-box-content">
+                    <span class="info-box-text">Runway</span>
+                    <span class="info-box-number">@_data.RunwayDays dias</span>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="info-box">
+                <span class="info-box-icon text-bg-warning"><i class="bi bi-calendar-week"></i></span>
+                <div class="info-box-content">
+                    <span class="info-box-text">Compromissos 7d</span>
+                    <span class="info-box-number">@_data.CommitmentsNext7Days.ToString("N2")</span>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="info-box">
+                <span class="info-box-icon text-bg-info"><i class="bi bi-graph-up-arrow"></i></span>
+                <div class="info-box-content">
+                    <span class="info-box-text">Previsão 30d</span>
+                    <span class="info-box-number">@_data.Forecast30Days.ToString("N2")</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-body">
+            <p class="mb-0 text-muted">
+                Última previsão:
+                @(_data.ForecastGeneratedAt?.ToLocalTime().ToString("g") ?? "ainda não gerada")
+            </p>
+        </div>
+    </div>
+}
+
+@code {
+    private bool _loading = true;
+    private bool _busy;
+    private string? _error;
+    private string? _success;
+    private CashFlowDashboardDto? _data;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        var result = await Mediator.Send(new GetCashFlowDashboardQuery());
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+            _data = result.Value;
+        _loading = false;
+    }
+
+    private async Task GenerateForecast()
+    {
+        _busy = true;
+        _error = null;
+        _success = null;
+        var result = await Mediator.Send(new GenerateCashFlowForecastCommand(30));
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+        {
+            _success = "Previsão gerada com sucesso.";
+            await LoadAsync();
+        }
+        _busy = false;
+    }
+}
