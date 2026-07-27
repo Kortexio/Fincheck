@@ -1,0 +1,103 @@
+@page "/banking/consents"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using Fincheck.Application.Features.Banking
+@inject IMediator Mediator
+
+<PageTitle>Consentimentos bancários</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h3 class="mb-0">Consentimentos bancários</h3>
+    <a class="btn btn-outline-secondary" href="/banking/accounts">Contas</a>
+</div>
+
+<ResultAlert ErrorMessage="@_error" SuccessMessage="@_success" />
+
+@if (_loading)
+{
+    <LoadingSpinner />
+}
+else
+{
+    <div class="card">
+        <div class="card-body p-0">
+            @if (_items is null || _items.Count == 0)
+            {
+                <EmptyState Message="Não há ligações bancárias registadas." Icon="bi-shield-lock" />
+            }
+            else
+            {
+                <table class="table table-striped mb-0">
+                    <thead>
+                        <tr>
+                            <th>Provider</th>
+                            <th>Estado</th>
+                            <th>External ID</th>
+                            <th>Criado</th>
+                            <th>Última sync</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var c in _items)
+                        {
+                            <tr>
+                                <td>@c.Provider</td>
+                                <td><span class="badge text-bg-secondary">@c.Status</span></td>
+                                <td><code>@(c.ExternalConnectionId ?? "—")</code></td>
+                                <td>@c.CreatedAt.ToLocalTime().ToString("g")</td>
+                                <td>@(c.LastSyncedAt?.ToLocalTime().ToString("g") ?? "—")</td>
+                                <td class="text-end">
+                                    @if (!string.Equals(c.Status, "Revoked", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        <button class="btn btn-sm btn-outline-danger"
+                                                @onclick="() => Revoke(c.Id)"
+                                                disabled="@_busy">
+                                            Revogar
+                                        </button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private bool _loading = true;
+    private bool _busy;
+    private string? _error;
+    private string? _success;
+    private IReadOnlyList<BankConnectionDto>? _items;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        var result = await Mediator.Send(new ListBankConnectionsQuery());
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+            _items = result.Value;
+        _loading = false;
+    }
+
+    private async Task Revoke(Guid id)
+    {
+        _busy = true;
+        _error = null;
+        var result = await Mediator.Send(new RevokeBankConnectionCommand(id));
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+        {
+            _success = "Consentimento revogado.";
+            await LoadAsync();
+        }
+        _busy = false;
+    }
+}

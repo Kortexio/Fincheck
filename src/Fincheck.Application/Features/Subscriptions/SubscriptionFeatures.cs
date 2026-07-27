@@ -35,6 +35,103 @@ public sealed class StartCheckoutCommandHandler : IRequestHandler<StartCheckoutC
 }
 
 [RequirePermission(Permission.ManageBilling)]
+public sealed record ConfirmCheckoutCommand(SubscriptionPlan Plan) : IRequest<Result>;
+
+public sealed class ConfirmCheckoutCommandHandler : IRequestHandler<ConfirmCheckoutCommand, Result>
+{
+    private readonly ITenantRepository _tenants;
+    private readonly IActionAuditWriter _audit;
+    private readonly ITenantContext _tenantContext;
+    private readonly IUnitOfWork _uow;
+
+    public ConfirmCheckoutCommandHandler(
+        ITenantRepository tenants,
+        IActionAuditWriter audit,
+        ITenantContext tenantContext,
+        IUnitOfWork uow)
+    {
+        _tenants = tenants;
+        _audit = audit;
+        _tenantContext = tenantContext;
+        _uow = uow;
+    }
+
+    public async Task<Result> Handle(ConfirmCheckoutCommand request, CancellationToken cancellationToken)
+    {
+        if (!_tenantContext.HasTenant)
+            return Result.Failure(ApplicationErrors.Common.TenantRequired);
+
+        var tenant = await _tenants.GetByIdAsync(_tenantContext.TenantId, cancellationToken);
+        if (tenant is null)
+            return Result.Failure(ApplicationErrors.Tenant.NotFound);
+
+        var change = tenant.ChangePlan(request.Plan);
+        if (change.IsFailure)
+            return change;
+
+        tenant.Activate();
+        await _uow.SaveChangesAsync(cancellationToken);
+
+        await _audit.WriteAsync(
+            "ConfirmCheckout",
+            request.Plan.ToString(),
+            $"Plan changed to {request.Plan}",
+            Permission.ManageBilling,
+            cancellationToken);
+
+        return Result.Success();
+    }
+}
+
+[RequirePermission(Permission.ManageBilling)]
+public sealed record ChangePlanCommand(SubscriptionPlan Plan) : IRequest<Result>;
+
+public sealed class ChangePlanCommandHandler : IRequestHandler<ChangePlanCommand, Result>
+{
+    private readonly ITenantRepository _tenants;
+    private readonly IActionAuditWriter _audit;
+    private readonly ITenantContext _tenantContext;
+    private readonly IUnitOfWork _uow;
+
+    public ChangePlanCommandHandler(
+        ITenantRepository tenants,
+        IActionAuditWriter audit,
+        ITenantContext tenantContext,
+        IUnitOfWork uow)
+    {
+        _tenants = tenants;
+        _audit = audit;
+        _tenantContext = tenantContext;
+        _uow = uow;
+    }
+
+    public async Task<Result> Handle(ChangePlanCommand request, CancellationToken cancellationToken)
+    {
+        if (!_tenantContext.HasTenant)
+            return Result.Failure(ApplicationErrors.Common.TenantRequired);
+
+        var tenant = await _tenants.GetByIdAsync(_tenantContext.TenantId, cancellationToken);
+        if (tenant is null)
+            return Result.Failure(ApplicationErrors.Tenant.NotFound);
+
+        var change = tenant.ChangePlan(request.Plan);
+        if (change.IsFailure)
+            return change;
+
+        await _uow.SaveChangesAsync(cancellationToken);
+
+        await _audit.WriteAsync(
+            "ChangePlan",
+            request.Plan.ToString(),
+            $"Plan changed to {request.Plan}",
+            Permission.ManageBilling,
+            cancellationToken);
+
+        return Result.Success();
+    }
+}
+
+[RequirePermission(Permission.ManageBilling)]
 public sealed record CancelSubscriptionCommand : IRequest<Result>;
 
 public sealed class CancelSubscriptionCommandHandler : IRequestHandler<CancelSubscriptionCommand, Result>

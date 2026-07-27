@@ -215,6 +215,21 @@ public sealed class BankTransactionRepository : IBankTransactionRepository, ICha
         return Track(row);
     }
 
+    public async Task<IReadOnlyList<BankTransaction>> ListByIdsAsync(
+        TenantId tenantId,
+        IReadOnlyList<Guid> ids,
+        CancellationToken ct = default)
+    {
+        if (ids.Count == 0)
+            return [];
+
+        var idSet = ids.ToHashSet();
+        var rows = await _db.BankTransactions
+            .Where(x => x.TenantId == tenantId.Value && idSet.Contains(x.Id))
+            .ToListAsync(ct);
+        return rows.Select(r => Track(r)!).ToList()!;
+    }
+
     public async Task<PagedResult<BankTransaction>> ListAsync(TenantId tenantId, BankTransactionFilter filter, CancellationToken ct = default)
     {
         var q = _db.BankTransactions.Where(x => x.TenantId == tenantId.Value);
@@ -334,6 +349,64 @@ public sealed class CategoryRepository : ICategoryRepository, IChangeSync
     }
 }
 
+public sealed class CategorizationRuleRepository : ICategorizationRuleRepository, IChangeSync
+{
+    private readonly FincheckDbContext _db;
+    private readonly EntityTracker _tracker = new();
+
+    public CategorizationRuleRepository(FincheckDbContext db) => _db = db;
+
+    public void SyncChanges() => _tracker.SyncChanges();
+
+    public async Task<CategorizationRule?> GetByIdAsync(
+        CategorizationRuleId id,
+        TenantId tenantId,
+        CancellationToken ct = default)
+    {
+        var row = await _db.CategorizationRules
+            .FirstOrDefaultAsync(x => x.Id == id.Value && x.TenantId == tenantId.Value, ct);
+        return Track(row);
+    }
+
+    public async Task<IReadOnlyList<CategorizationRule>> ListByTenantAsync(TenantId tenantId, CancellationToken ct = default)
+    {
+        var rows = await _db.CategorizationRules
+            .Where(x => x.TenantId == tenantId.Value)
+            .OrderByDescending(x => x.Priority)
+            .ThenBy(x => x.Name)
+            .ToListAsync(ct);
+        return rows.Select(r => Track(r)!).ToList()!;
+    }
+
+    public async Task<IReadOnlyList<CategorizationRule>> ListEnabledAsync(TenantId tenantId, CancellationToken ct = default)
+    {
+        var rows = await _db.CategorizationRules
+            .Where(x => x.TenantId == tenantId.Value && x.IsEnabled)
+            .OrderByDescending(x => x.Priority)
+            .ToListAsync(ct);
+        return rows.Select(r => Track(r)!).ToList()!;
+    }
+
+    public async Task AddAsync(CategorizationRule rule, CancellationToken ct = default) =>
+        await _db.CategorizationRules.AddAsync(DomainMappers.ToPersistence(rule), ct);
+
+    public async Task DeleteAsync(CategorizationRule rule, CancellationToken ct = default)
+    {
+        var row = await _db.CategorizationRules
+            .FirstOrDefaultAsync(x => x.Id == rule.Id.Value && x.TenantId == rule.TenantId.Value, ct);
+        if (row is not null)
+            _db.CategorizationRules.Remove(row);
+    }
+
+    private CategorizationRule? Track(CategorizationRuleEntity? row)
+    {
+        if (row is null) return null;
+        var domain = DomainMappers.ToDomain(row);
+        _tracker.Track(() => DomainMappers.Apply(domain, row));
+        return domain;
+    }
+}
+
 public sealed class SupplierRepository : ISupplierRepository, IChangeSync
 {
     private readonly FincheckDbContext _db;
@@ -361,6 +434,12 @@ public sealed class SupplierRepository : ISupplierRepository, IChangeSync
 
         var row = await q.FirstOrDefaultAsync(x => x.Name == name, ct);
         return Track(row);
+    }
+
+    public async Task<IReadOnlyList<Supplier>> ListByTenantAsync(TenantId tenantId, CancellationToken ct = default)
+    {
+        var rows = await _db.Suppliers.Where(x => x.TenantId == tenantId.Value).OrderBy(x => x.Name).ToListAsync(ct);
+        return rows.Select(r => Track(r)!).ToList()!;
     }
 
     public async Task AddAsync(Supplier supplier, CancellationToken ct = default) =>
@@ -443,6 +522,14 @@ public sealed class DocumentRepository : IDocumentRepository, IChangeSync
     public async Task<Document?> GetByIdAsync(DocumentId id, TenantId tenantId, CancellationToken ct = default)
     {
         var row = await _db.Documents.FirstOrDefaultAsync(x => x.Id == id.Value && x.TenantId == tenantId.Value, ct);
+        return Track(row);
+    }
+
+    public async Task<Document?> FindByInvoiceIdAsync(InvoiceId invoiceId, TenantId tenantId, CancellationToken ct = default)
+    {
+        var row = await _db.Documents.FirstOrDefaultAsync(
+            x => x.TenantId == tenantId.Value && x.InvoiceId == invoiceId.Value,
+            ct);
         return Track(row);
     }
 
@@ -620,4 +707,18 @@ public sealed class AccessAuditLogRepository : IAccessAuditLogRepository
 
     public async Task AddAsync(AccessAuditLog log, CancellationToken ct = default) =>
         await _db.AccessAuditLogs.AddAsync(DomainMappers.ToPersistence(log), ct);
+
+    public async Task<IReadOnlyList<AccessAuditLog>> ListByTenantAsync(
+        TenantId tenantId,
+        int take = 100,
+        CancellationToken ct = default)
+    {
+        var limit = take < 1 ? 100 : take;
+        var rows = await _db.AccessAuditLogs
+            .Where(x => x.TenantId == tenantId.Value)
+            .OrderByDescending(x => x.OccurredAt)
+            .Take(limit)
+            .ToListAsync(ct);
+        return rows.Select(DomainMappers.ToDomain).ToList();
+    }
 }

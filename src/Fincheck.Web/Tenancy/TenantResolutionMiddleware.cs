@@ -20,7 +20,8 @@ public sealed class TenantResolutionMiddleware
         HttpContext context,
         TenantContext tenantContext,
         UserManager<ApplicationUser> userManager,
-        IMembershipRepository memberships)
+        IMembershipRepository memberships,
+        ITenantRepository tenants)
     {
         if (context.User.Identity?.IsAuthenticated == true)
         {
@@ -28,6 +29,7 @@ public sealed class TenantResolutionMiddleware
             if (user is not null)
             {
                 var externalId = new ExternalUserId(user.Id);
+                TenantId? resolved = null;
 
                 if (context.Request.Headers.TryGetValue(TenantResolutionHeader.Name, out var headerValues)
                     && Guid.TryParse(headerValues.FirstOrDefault(), out var headerTenantId))
@@ -35,11 +37,11 @@ public sealed class TenantResolutionMiddleware
                     var requested = TenantId.From(headerTenantId);
                     var membership = await memberships.GetByExternalUserAsync(externalId, requested);
                     if (membership is not null && membership.Status == MembershipStatus.Active)
-                        tenantContext.SetTenant(requested);
+                        resolved = requested;
                 }
                 else if (user.DefaultTenantId is Guid defaultTenantId)
                 {
-                    tenantContext.SetTenant(TenantId.From(defaultTenantId));
+                    resolved = TenantId.From(defaultTenantId);
                 }
                 else
                 {
@@ -47,7 +49,13 @@ public sealed class TenantResolutionMiddleware
                         .FirstOrDefault(m => m.Status == MembershipStatus.Active);
 
                     if (active is not null)
-                        tenantContext.SetTenant(active.TenantId);
+                        resolved = active.TenantId;
+                }
+
+                if (resolved is { } tenantId)
+                {
+                    var tenant = await tenants.GetByIdAsync(tenantId);
+                    tenantContext.SetTenant(tenantId, tenant?.SchemaName);
                 }
             }
         }

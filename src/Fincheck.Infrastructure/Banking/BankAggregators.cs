@@ -1,7 +1,12 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Fincheck.Application.Abstractions;
 using Fincheck.Application.Abstractions.Models;
 using Fincheck.Application.Abstractions.Ports;
+using Fincheck.Application.Abstractions.Repositories;
 using Fincheck.Domain.Enums;
 using Fincheck.Domain.ValueObjects;
 using Fincheck.Infrastructure.Options;
@@ -12,26 +17,33 @@ namespace Fincheck.Infrastructure.Banking;
 
 public sealed class DemoBankAggregator : IBankAggregator
 {
-    private readonly Dictionary<string, (TenantId TenantId, BankConnectionId ConnectionId)> _pending = new();
+    private static readonly ConcurrentDictionary<string, (TenantId TenantId, BankConnectionId ConnectionId)> Pending = new();
 
-    public Task<BankConnectionSession> StartConnectionAsync(TenantId tenantId, string provider, CancellationToken ct = default)
+    public Task<BankConnectionSession> StartConnectionAsync(
+        TenantId tenantId,
+        string provider,
+        BankConnectionId connectionId,
+        CancellationToken ct = default)
     {
-        var connectionId = BankConnectionId.New();
         var state = Guid.NewGuid().ToString("N");
-        _pending[state] = (tenantId, connectionId);
+        Pending[state] = (tenantId, connectionId);
         return Task.FromResult(new BankConnectionSession(
             connectionId.Value.ToString("N"),
             $"/banking/demo/callback?state={state}",
             state));
     }
 
-    public Task<BankSyncResult> CompleteConnectionAsync(TenantId tenantId, string code, string state, CancellationToken ct = default)
+    public Task<BankSyncResult> CompleteConnectionAsync(
+        TenantId tenantId,
+        string code,
+        string state,
+        CancellationToken ct = default)
     {
-        var connectionId = _pending.TryGetValue(state, out var pending)
+        var connectionId = Pending.TryRemove(state, out var pending)
             ? pending.ConnectionId
             : BankConnectionId.New();
 
-        return Task.FromResult(BuildDemoSync(connectionId));
+        return Task.FromResult(BuildDemoSync(connectionId, connectionId.Value.ToString("N")));
     }
 
     public Task<BankSyncResult> SyncAsync(BankConnectionId connectionId, CancellationToken ct = default) =>
@@ -40,7 +52,7 @@ public sealed class DemoBankAggregator : IBankAggregator
     public Task<string> GetReconnectUrlAsync(BankConnectionId connectionId, CancellationToken ct = default) =>
         Task.FromResult($"/banking/demo/reconnect?connectionId={connectionId.Value}");
 
-    private static BankSyncResult BuildDemoSync(BankConnectionId connectionId)
+    private static BankSyncResult BuildDemoSync(BankConnectionId connectionId, string? externalSessionId = null)
     {
         var accountId = BankAccountId.New();
         var accounts = new List<SyncedAccount>
@@ -58,80 +70,412 @@ public sealed class DemoBankAggregator : IBankAggregator
             new("demo-tx-5", accountId, -15.00m, Currency.EUR, "Uber Trip", now.AddDays(-5))
         };
 
-        return new BankSyncResult(connectionId, accounts, transactions);
+        return new BankSyncResult(connectionId, accounts, transactions, externalSessionId);
     }
 }
 
 public sealed class EnableBankingAggregator : IBankAggregator
 {
+    private static readonly ConcurrentDictionary<string, BankConnectionId> PendingByState = new();
+    private static readonly ConcurrentDictionary<Guid, string> SessionByConnection = new();
+
     private readonly HttpClient _http;
     private readonly EnableBankingOptions _options;
+    private readonly DemoBankAggregator _demo;
+    private readonly IBankConnectionRepository _connections;
+    private readonly ITenantContext _tenantContext;
     private readonly ILogger<EnableBankingAggregator> _logger;
 
     public EnableBankingAggregator(
         HttpClient http,
         IOptions<EnableBankingOptions> options,
+        DemoBankAggregator demo,
+        IBankConnectionRepository connections,
+        ITenantContext tenantContext,
         ILogger<EnableBankingAggregator> logger)
     {
         _http = http;
         _options = options.Value;
+        _demo = demo;
+        _connections = connections;
+        _tenantContext = tenantContext;
         _logger = logger;
         if (!string.IsNullOrWhiteSpace(_options.BaseUrl))
             _http.BaseAddress = new Uri(_options.BaseUrl.TrimEnd('/') + "/");
     }
 
-    public async Task<BankConnectionSession> StartConnectionAsync(TenantId tenantId, string provider, CancellationToken ct = default)
+    private bool HasCredentials =>
+        !string.IsNullOrWhiteSpace(_options.ApplicationId)
+        && !string.IsNullOrWhiteSpace(_options.PrivateKeyPath);
+
+    public async Task<BankConnectionSession> StartConnectionAsync(
+        TenantId tenantId,
+        string provider,
+        BankConnectionId connectionId,
+        CancellationToken ct = default)
     {
         var state = Guid.NewGuid().ToString("N");
-        var payload = new
-        {
-            application_id = _options.ApplicationId,
-            redirect_url = _options.RedirectUri,
-            state,
-            language = "pt"
-        };
+        PendingByState[state] = connectionId;
 
-        using var response = await _http.PostAsJsonAsync("auth", payload, ct);
-        if (!response.IsSuccessStatusCode)
+        if (!HasCredentials)
+            return await DemoStartAsync(tenantId, provider, connectionId, state, ct);
+
+        try
         {
-            _logger.LogWarning("Enable Banking auth start failed: {Status}", response.StatusCode);
-            throw new InvalidOperationException($"Enable Banking auth failed with {response.StatusCode}.");
+            await ApplyAuthHeaderAsync(ct);
+            var payload = new
+            {
+                access = new { valid_until = DateTime.UtcNow.AddDays(90).ToString("o") },
+                aspsp = new { name = _options.AspspName, country = _options.AspspCountry },
+                state,
+                redirect_url = string.IsNullOrWhiteSpace(_options.RedirectUri)
+                    ? "https://localhost/banking/callback"
+                    : _options.RedirectUri,
+                language = "pt",
+                psu_type = "business"
+            };
+
+            using var response = await _http.PostAsJsonAsync("auth", payload, ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("Enable Banking auth start failed: {Status}", response.StatusCode);
+                return await DemoStartAsync(tenantId, provider, connectionId, state, ct);
+            }
+
+            await using var stream = await response.Content.ReadAsStreamAsync(ct);
+            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+            var url = TryGetString(doc.RootElement, "url")
+                      ?? _options.RedirectUri
+                      ?? $"/banking/demo/callback?state={state}";
+            var sessionId = TryGetString(doc.RootElement, "authorization_id")
+                            ?? TryGetString(doc.RootElement, "session_id")
+                            ?? state;
+
+            return new BankConnectionSession(sessionId, url, state);
         }
-
-        await using var stream = await response.Content.ReadAsStreamAsync(ct);
-        using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
-        var url = doc.RootElement.TryGetProperty("url", out var urlProp)
-            ? urlProp.GetString() ?? _options.RedirectUri
-            : _options.RedirectUri;
-        var sessionId = doc.RootElement.TryGetProperty("session_id", out var sid)
-            ? sid.GetString() ?? state
-            : state;
-
-        return new BankConnectionSession(sessionId, url, state);
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Enable Banking StartConnection failed; falling back to demo.");
+            return await DemoStartAsync(tenantId, provider, connectionId, state, ct);
+        }
     }
 
-    public async Task<BankSyncResult> CompleteConnectionAsync(TenantId tenantId, string code, string state, CancellationToken ct = default)
+    public async Task<BankSyncResult> CompleteConnectionAsync(
+        TenantId tenantId,
+        string code,
+        string state,
+        CancellationToken ct = default)
     {
-        var payload = new { code, state, application_id = _options.ApplicationId };
-        using var response = await _http.PostAsJsonAsync("sessions", payload, ct);
-        response.EnsureSuccessStatusCode();
-        var connectionId = BankConnectionId.New();
-        return await SyncAsync(connectionId, ct);
+        var connectionId = PendingByState.TryRemove(state, out var pending)
+            ? pending
+            : BankConnectionId.New();
+
+        if (!HasCredentials)
+            return await _demo.CompleteConnectionAsync(tenantId, code, state, ct) with
+            {
+                ConnectionId = connectionId,
+                ExternalSessionId = connectionId.Value.ToString("N")
+            };
+
+        try
+        {
+            await ApplyAuthHeaderAsync(ct);
+            var payload = new { code };
+            using var response = await _http.PostAsJsonAsync("sessions", payload, ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("Enable Banking session authorize failed: {Status}", response.StatusCode);
+                return await FallbackDemoAsync(connectionId, ct);
+            }
+
+            await using var stream = await response.Content.ReadAsStreamAsync(ct);
+            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+            var sessionId = TryGetString(doc.RootElement, "session_id") ?? state;
+            SessionByConnection[connectionId.Value] = sessionId;
+
+            var (accounts, transactions) = await ParseSessionAccountsAsync(doc.RootElement, ct);
+            if (accounts.Count == 0)
+                return await FallbackDemoAsync(connectionId, ct, sessionId);
+
+            return new BankSyncResult(connectionId, accounts, transactions, sessionId);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Enable Banking CompleteConnection failed; falling back to demo.");
+            return await FallbackDemoAsync(connectionId, ct);
+        }
     }
 
     public async Task<BankSyncResult> SyncAsync(BankConnectionId connectionId, CancellationToken ct = default)
     {
-        using var response = await _http.GetAsync($"accounts?connection_id={connectionId.Value}", ct);
-        if (!response.IsSuccessStatusCode)
-        {
-            _logger.LogWarning("Enable Banking sync failed for {ConnectionId}: {Status}", connectionId.Value, response.StatusCode);
-            return new BankSyncResult(connectionId, [], []);
-        }
+        if (!HasCredentials)
+            return await _demo.SyncAsync(connectionId, ct);
 
-        // Real parsing depends on Enable Banking contract; return empty until credentials configured.
-        return new BankSyncResult(connectionId, [], []);
+        var sessionId = await ResolveSessionIdAsync(connectionId, ct);
+        if (string.IsNullOrWhiteSpace(sessionId))
+            return await _demo.SyncAsync(connectionId, ct);
+
+        try
+        {
+            await ApplyAuthHeaderAsync(ct);
+            using var response = await _http.GetAsync($"sessions/{Uri.EscapeDataString(sessionId)}", ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogWarning(
+                    "Enable Banking sync failed for {ConnectionId}: {Status}",
+                    connectionId.Value,
+                    response.StatusCode);
+                return await _demo.SyncAsync(connectionId, ct);
+            }
+
+            await using var stream = await response.Content.ReadAsStreamAsync(ct);
+            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+            var (accounts, transactions) = await ParseSessionAccountsAsync(doc.RootElement, ct);
+            if (accounts.Count == 0)
+                return await _demo.SyncAsync(connectionId, ct);
+
+            return new BankSyncResult(connectionId, accounts, transactions, sessionId);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Enable Banking Sync failed; falling back to demo.");
+            return await _demo.SyncAsync(connectionId, ct);
+        }
     }
 
-    public Task<string> GetReconnectUrlAsync(BankConnectionId connectionId, CancellationToken ct = default) =>
-        Task.FromResult($"{_options.BaseUrl.TrimEnd('/')}/auth/reconnect?connection_id={connectionId.Value}");
+    public Task<string> GetReconnectUrlAsync(BankConnectionId connectionId, CancellationToken ct = default)
+    {
+        if (!HasCredentials)
+            return _demo.GetReconnectUrlAsync(connectionId, ct);
+
+        var baseUrl = string.IsNullOrWhiteSpace(_options.BaseUrl)
+            ? "https://api.enablebanking.com"
+            : _options.BaseUrl.TrimEnd('/');
+        return Task.FromResult($"{baseUrl}/auth/reconnect?connection_id={connectionId.Value}");
+    }
+
+    private async Task<BankConnectionSession> DemoStartAsync(
+        TenantId tenantId,
+        string provider,
+        BankConnectionId connectionId,
+        string state,
+        CancellationToken ct)
+    {
+        var demo = await _demo.StartConnectionAsync(tenantId, provider, connectionId, ct);
+        // Keep EnableBanking pending map aligned with the demo state used in the URL.
+        PendingByState[demo.State] = connectionId;
+        PendingByState.TryRemove(state, out _);
+        return demo;
+    }
+
+    private async Task<BankSyncResult> FallbackDemoAsync(
+        BankConnectionId connectionId,
+        CancellationToken ct,
+        string? externalSessionId = null)
+    {
+        var demo = await _demo.SyncAsync(connectionId, ct);
+        return demo with { ExternalSessionId = externalSessionId ?? connectionId.Value.ToString("N") };
+    }
+
+    private async Task<string?> ResolveSessionIdAsync(BankConnectionId connectionId, CancellationToken ct)
+    {
+        if (SessionByConnection.TryGetValue(connectionId.Value, out var cached))
+            return cached;
+
+        if (!_tenantContext.HasTenant)
+            return null;
+
+        var connection = await _connections.GetByIdAsync(connectionId, _tenantContext.TenantId, ct);
+        return connection?.ExternalConnectionId;
+    }
+
+    private Task ApplyAuthHeaderAsync(CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var jwt = EnableBankingJwt.Create(_options);
+        _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+        return Task.CompletedTask;
+    }
+
+    private async Task<(List<SyncedAccount> Accounts, List<SyncedTransaction> Transactions)> ParseSessionAccountsAsync(
+        JsonElement root,
+        CancellationToken ct)
+    {
+        var accounts = new List<SyncedAccount>();
+        var transactions = new List<SyncedTransaction>();
+
+        if (!TryGetArray(root, "accounts", out var accountsEl))
+            return (accounts, transactions);
+
+        foreach (var accountEl in accountsEl.EnumerateArray())
+        {
+            var uid = TryGetString(accountEl, "uid")
+                      ?? TryGetString(accountEl, "identification_hash")
+                      ?? Guid.NewGuid().ToString("N");
+            var iban = TryGetNestedString(accountEl, "account_id", "iban")
+                       ?? TryGetString(accountEl, "iban")
+                       ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(iban))
+                continue;
+
+            var currency = ParseCurrency(TryGetString(accountEl, "currency"));
+            var bankName = TryGetNestedString(accountEl, "account_servicer", "name")
+                           ?? TryGetString(accountEl, "name")
+                           ?? TryGetString(accountEl, "details")
+                           ?? "Enable Banking";
+            var balance = await FetchBalanceAsync(uid, ct);
+            var localAccountId = BankAccountId.New();
+            accounts.Add(new SyncedAccount(uid, iban, bankName, currency, balance));
+
+            foreach (var tx in await FetchTransactionsAsync(uid, localAccountId, currency, ct))
+                transactions.Add(tx);
+        }
+
+        return (accounts, transactions);
+    }
+
+    private async Task<decimal> FetchBalanceAsync(string accountUid, CancellationToken ct)
+    {
+        try
+        {
+            using var response = await _http.GetAsync($"accounts/{Uri.EscapeDataString(accountUid)}/balances", ct);
+            if (!response.IsSuccessStatusCode)
+                return 0m;
+
+            await using var stream = await response.Content.ReadAsStreamAsync(ct);
+            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+            if (!TryGetArray(doc.RootElement, "balances", out var balances))
+                return 0m;
+
+            foreach (var balance in balances.EnumerateArray())
+            {
+                var amountStr = TryGetNestedString(balance, "balance_amount", "amount")
+                                ?? TryGetString(balance, "amount");
+                if (decimal.TryParse(amountStr, NumberStyles.Any, CultureInfo.InvariantCulture, out var amount))
+                    return amount;
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Failed to fetch balances for {AccountUid}", accountUid);
+        }
+
+        return 0m;
+    }
+
+    private async Task<List<SyncedTransaction>> FetchTransactionsAsync(
+        string accountUid,
+        BankAccountId bankAccountId,
+        Currency currency,
+        CancellationToken ct)
+    {
+        var result = new List<SyncedTransaction>();
+        try
+        {
+            var dateFrom = DateTime.UtcNow.AddDays(-90).ToString("yyyy-MM-dd");
+            using var response = await _http.GetAsync(
+                $"accounts/{Uri.EscapeDataString(accountUid)}/transactions?date_from={dateFrom}",
+                ct);
+            if (!response.IsSuccessStatusCode)
+                return result;
+
+            await using var stream = await response.Content.ReadAsStreamAsync(ct);
+            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+            if (!TryGetArray(doc.RootElement, "transactions", out var txs))
+                return result;
+
+            foreach (var tx in txs.EnumerateArray())
+            {
+                var amountStr = TryGetNestedString(tx, "transaction_amount", "amount");
+                var currencyStr = TryGetNestedString(tx, "transaction_amount", "currency");
+                if (!decimal.TryParse(amountStr, NumberStyles.Any, CultureInfo.InvariantCulture, out var amount))
+                    continue;
+
+                var indicator = TryGetString(tx, "credit_debit_indicator");
+                if (string.Equals(indicator, "DBIT", StringComparison.OrdinalIgnoreCase))
+                    amount = -Math.Abs(amount);
+                else if (string.Equals(indicator, "CRDT", StringComparison.OrdinalIgnoreCase))
+                    amount = Math.Abs(amount);
+
+                var description = TryGetFirstArrayString(tx, "remittance_information")
+                                  ?? TryGetNestedString(tx, "creditor", "name")
+                                  ?? TryGetNestedString(tx, "debtor", "name")
+                                  ?? TryGetString(tx, "entry_reference")
+                                  ?? "Transaction";
+
+                var bookedAt = ParseDate(
+                    TryGetString(tx, "booking_date")
+                    ?? TryGetString(tx, "value_date")
+                    ?? TryGetString(tx, "transaction_date"));
+
+                var externalId = TryGetString(tx, "entry_reference")
+                                 ?? TryGetString(tx, "transaction_id")
+                                 ?? Guid.NewGuid().ToString("N");
+
+                var txCurrency = string.IsNullOrWhiteSpace(currencyStr) ? currency : ParseCurrency(currencyStr);
+                result.Add(new SyncedTransaction(
+                    externalId,
+                    bankAccountId,
+                    amount,
+                    txCurrency,
+                    description,
+                    bookedAt));
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Failed to fetch transactions for {AccountUid}", accountUid);
+        }
+
+        return result;
+    }
+
+    private static Currency ParseCurrency(string? value) =>
+        Enum.TryParse<Currency>(value, ignoreCase: true, out var currency) ? currency : Currency.EUR;
+
+    private static DateTimeOffset ParseDate(string? value)
+    {
+        if (DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var dto))
+            return dto;
+        if (DateOnly.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+            return new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        return DateTimeOffset.UtcNow;
+    }
+
+    private static string? TryGetString(JsonElement el, string name) =>
+        el.ValueKind == JsonValueKind.Object
+        && el.TryGetProperty(name, out var prop)
+        && prop.ValueKind == JsonValueKind.String
+            ? prop.GetString()
+            : null;
+
+    private static string? TryGetNestedString(JsonElement el, string parent, string child) =>
+        el.ValueKind == JsonValueKind.Object
+        && el.TryGetProperty(parent, out var parentEl)
+            ? TryGetString(parentEl, child)
+            : null;
+
+    private static bool TryGetArray(JsonElement el, string name, out JsonElement array)
+    {
+        array = default;
+        if (el.ValueKind != JsonValueKind.Object || !el.TryGetProperty(name, out var prop))
+            return false;
+        if (prop.ValueKind != JsonValueKind.Array)
+            return false;
+        array = prop;
+        return true;
+    }
+
+    private static string? TryGetFirstArrayString(JsonElement el, string name)
+    {
+        if (!TryGetArray(el, name, out var array))
+            return null;
+        foreach (var item in array.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.String)
+                return item.GetString();
+        }
+
+        return null;
+    }
 }

@@ -70,6 +70,9 @@ public sealed class BankTransaction : Entity
 
     public void MarkAnomaly(bool isAnomaly = true) => IsAnomaly = isAnomaly;
 
+    /// <summary>RGPD anonymization — strips PII from the free-text description.</summary>
+    public void Anonymize() => Description = "REDACTED";
+
     internal static BankTransaction Rehydrate(
         BankTransactionId id,
         TenantId tenantId,

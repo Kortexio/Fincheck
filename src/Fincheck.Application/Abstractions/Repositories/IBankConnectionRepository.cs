@@ -42,6 +42,8 @@ public sealed class BankConnection
 
     public void MarkExpired() => Status = BankConnectionStatus.Expired;
 
+    public void MarkRevoked() => Status = BankConnectionStatus.Revoked;
+
     public void MarkSynced(DateTimeOffset at) => LastSyncedAt = at;
 }
 

@@ -8,5 +8,6 @@ public enum AiInsightType
     Recommendation = 4,
     RecurringPayment = 5,
     InsolvencyRisk = 6,
-    PeriodComparison = 7
+    PeriodComparison = 7,
+    Seasonality = 8
 }

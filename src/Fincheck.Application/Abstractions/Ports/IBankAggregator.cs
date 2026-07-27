@@ -5,7 +5,11 @@ namespace Fincheck.Application.Abstractions.Ports;
 
 public interface IBankAggregator
 {
-    Task<BankConnectionSession> StartConnectionAsync(TenantId tenantId, string provider, CancellationToken ct = default);
+    Task<BankConnectionSession> StartConnectionAsync(
+        TenantId tenantId,
+        string provider,
+        BankConnectionId connectionId,
+        CancellationToken ct = default);
 
     Task<BankSyncResult> CompleteConnectionAsync(
         TenantId tenantId,

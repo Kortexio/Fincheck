@@ -72,6 +72,14 @@ public sealed class Supplier : Entity
         AutoApproveAfterCount = afterCount;
     }
 
+    /// <summary>RGPD anonymization — redacts supplier PII.</summary>
+    public void Anonymize()
+    {
+        Name = "REDACTED";
+        Nif = null;
+        Iban = null;
+    }
+
     internal static Supplier Rehydrate(
         SupplierId id,
         TenantId tenantId,

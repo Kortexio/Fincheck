@@ -69,6 +69,13 @@ public sealed class Membership : Entity
 
     public void ChangeRole(RoleId roleId) => RoleId = roleId;
 
+    /// <summary>RGPD anonymization — redacts membership email.</summary>
+    public void Anonymize()
+    {
+        Email = Email.Rehydrate($"redacted-{Id.Value:N}@anonymized.local");
+        Status = MembershipStatus.Suspended;
+    }
+
     internal static Membership Rehydrate(
         MembershipId id,
         TenantId tenantId,

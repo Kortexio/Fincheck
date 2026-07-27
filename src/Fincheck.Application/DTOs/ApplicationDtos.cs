@@ -9,7 +9,8 @@ public sealed record TenantDto(
     string SchemaName,
     SubscriptionPlan Plan,
     string Status,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    string? IngestionEmail = null);
 
 public sealed record MembershipDto(
     Guid Id,
@@ -44,13 +45,56 @@ public sealed record CategoryDto(
     Guid? ParentId,
     string? Color);
 
+public sealed record CategorizationRuleDto(
+    Guid Id,
+    string Name,
+    string MatchPattern,
+    Guid CategoryId,
+    string? CategoryName,
+    bool IsEnabled,
+    int Priority);
+
+public sealed record InvoiceLineItemDto(
+    string Description,
+    decimal Qty,
+    decimal UnitPrice,
+    decimal VatRate);
+
 public sealed record InvoiceDto(
     Guid Id,
     Guid SupplierId,
     decimal Total,
     string Currency,
     DateOnly DueDate,
-    InvoiceStatus Status);
+    InvoiceStatus Status,
+    string? SupplierName = null,
+    string? InvoiceNumber = null,
+    decimal? Confidence = null,
+    Guid? MatchedBankTransactionId = null,
+    IReadOnlyList<InvoiceLineItemDto>? LineItems = null,
+    string? SupplierNif = null);
+
+public sealed record BankConnectionDto(
+    Guid Id,
+    string Provider,
+    string Status,
+    string? ExternalConnectionId,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? LastSyncedAt);
+
+public sealed record AccessAuditLogDto(
+    Guid Id,
+    string Action,
+    string Target,
+    string Reason,
+    string? Permission,
+    DateTimeOffset OccurredAt);
+
+public sealed record SupplierDto(
+    Guid Id,
+    string Name,
+    string? Nif,
+    string? Iban);
 
 public sealed record DocumentReviewDto(
     Guid DocumentId,
@@ -89,8 +133,32 @@ public sealed record CashFlowDashboardDto(
     string Currency,
     int RunwayDays,
     decimal CommitmentsNext7Days,
-    decimal Forecast30Days,
-    DateTimeOffset? ForecastGeneratedAt);
+    decimal ForecastProjectedBalance,
+    DateTimeOffset? ForecastGeneratedAt,
+    int ForecastHorizonDays = 30,
+    decimal ForecastConfidence = 0,
+    decimal ForecastLowBound = 0,
+    decimal ForecastHighBound = 0,
+    int? InsolvencyRiskScore = null,
+    string? InsolvencyRiskLevel = null,
+    decimal? ConvertedTotalEur = null,
+    bool HasMixedCurrencies = false);
+
+public sealed record WhatIfSimulationDto(
+    decimal MonthlyDelta,
+    int HorizonDays,
+    decimal BaselineProjectedBalance,
+    decimal SimulatedProjectedBalance,
+    decimal Difference,
+    string Currency);
+
+public sealed record ReconciliationSuggestionDto(
+    Guid InvoiceId,
+    Guid TransactionId,
+    string InvoiceLabel,
+    string TransactionLabel,
+    decimal Score,
+    string Reason);
 
 public sealed record InflowsOutflowsDto(
     DateOnly PeriodStart,
@@ -107,7 +175,9 @@ public sealed record DashboardSummaryDto(
     int PendingInvoices,
     int UnreadAlerts,
     int UncategorizedTransactions,
-    decimal Forecast30Days);
+    decimal Forecast30Days,
+    decimal? ConvertedTotalEur = null,
+    bool HasMixedCurrencies = false);
 
 public sealed record SyncHealthDto(
     int ActiveConnections,

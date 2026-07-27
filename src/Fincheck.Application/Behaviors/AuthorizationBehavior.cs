@@ -1,8 +1,10 @@
 using System.Collections.Concurrent;
 using System.Reflection;
 using Fincheck.Application.Abstractions;
+using Fincheck.Application.Abstractions.Repositories;
 using Fincheck.Application.Authorization;
 using Fincheck.Application.Common;
+using Fincheck.Domain.Entities;
 using Fincheck.Domain.Enums;
 using Fincheck.Shared;
 using MediatR;
@@ -17,15 +19,27 @@ public sealed class AuthorizationBehavior<TRequest, TResponse> : IPipelineBehavi
     private readonly IAuthorizationService _authorization;
     private readonly ITenantContext _tenantContext;
     private readonly ICurrentUser _currentUser;
+    private readonly IMembershipResolver _membershipResolver;
+    private readonly IAccessAuditLogRepository _auditLogs;
+    private readonly IClock _clock;
+    private readonly IUnitOfWork _uow;
 
     public AuthorizationBehavior(
         IAuthorizationService authorization,
         ITenantContext tenantContext,
-        ICurrentUser currentUser)
+        ICurrentUser currentUser,
+        IMembershipResolver membershipResolver,
+        IAccessAuditLogRepository auditLogs,
+        IClock clock,
+        IUnitOfWork uow)
     {
         _authorization = authorization;
         _tenantContext = tenantContext;
         _currentUser = currentUser;
+        _membershipResolver = membershipResolver;
+        _auditLogs = auditLogs;
+        _clock = clock;
+        _uow = uow;
     }
 
     public async Task<TResponse> Handle(
@@ -48,10 +62,42 @@ public sealed class AuthorizationBehavior<TRequest, TResponse> : IPipelineBehavi
                 ResourceType: typeof(TRequest).Name),
             cancellationToken);
 
+        await WriteAuditAsync(permission.Value, decision, cancellationToken);
+
         if (decision.IsPermitted)
             return await next();
 
         return Deny(ApplicationErrors.Common.Forbidden);
+    }
+
+    private async Task WriteAuditAsync(
+        Permission permission,
+        AuthorizationDecision decision,
+        CancellationToken ct)
+    {
+        if (!_tenantContext.HasTenant)
+            return;
+
+        var membership = await _membershipResolver.ResolveAsync(
+            _currentUser.ExternalId,
+            _tenantContext.TenantId,
+            ct);
+        if (membership is null)
+            return;
+
+        var action = decision.IsPermitted ? "Permit" : "Deny";
+        var log = AccessAuditLog.Create(
+            _tenantContext.TenantId,
+            membership.Id,
+            action,
+            typeof(TRequest).Name,
+            decision.Reason,
+            permission,
+            decision.PolicyId,
+            _clock.UtcNow);
+
+        await _auditLogs.AddAsync(log, ct);
+        await _uow.SaveChangesAsync(ct);
     }
 
     private Permission? ResolveRequiredPermission()

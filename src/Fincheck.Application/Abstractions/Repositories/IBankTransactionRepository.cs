@@ -16,6 +16,10 @@ public sealed record BankTransactionFilter(
 public interface IBankTransactionRepository
 {
     Task<BankTransaction?> GetByIdAsync(BankTransactionId id, TenantId tenantId, CancellationToken ct = default);
+    Task<IReadOnlyList<BankTransaction>> ListByIdsAsync(
+        TenantId tenantId,
+        IReadOnlyList<Guid> ids,
+        CancellationToken ct = default);
     Task<PagedResult<BankTransaction>> ListAsync(TenantId tenantId, BankTransactionFilter filter, CancellationToken ct = default);
     Task<IReadOnlyList<BankTransaction>> ListUncategorizedAsync(TenantId tenantId, int take, CancellationToken ct = default);
     Task<IReadOnlyList<BankTransaction>> ListByPeriodAsync(TenantId tenantId, DateOnly from, DateOnly to, CancellationToken ct = default);

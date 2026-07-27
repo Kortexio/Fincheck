@@ -2,15 +2,49 @@
 @attribute [Authorize]
 @rendermode InteractiveServer
 @using Fincheck.Application.Features.Insights
+@using Fincheck.Application.Features.Suppliers
 @inject IMediator Mediator
 
 <PageTitle>Insights IA</PageTitle>
 
-<div class="d-flex justify-content-between align-items-center mb-3">
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
     <h3 class="mb-0">Insights IA</h3>
-    <button class="btn btn-primary" @onclick="GenerateBriefing" disabled="@_busy">
-        <i class="bi bi-robot me-1"></i>Gerar briefing semanal
-    </button>
+    <div class="btn-group flex-wrap">
+        <button class="btn btn-primary" @onclick="GenerateBriefing" disabled="@_busy">
+            <i class="bi bi-robot me-1"></i>Briefing
+        </button>
+        <button class="btn btn-outline-primary" @onclick="DetectAnomalies" disabled="@_busy">
+            Anomalias
+        </button>
+        <button class="btn btn-outline-primary" @onclick="AnalyzeExpenses" disabled="@_busy">
+            Despesas
+        </button>
+        <button class="btn btn-outline-primary" @onclick="AnalyzeSuppliers" disabled="@_busy">
+            Fornecedores
+        </button>
+        <button class="btn btn-outline-primary" @onclick="DetectRecurring" disabled="@_busy">
+            Recorrentes
+        </button>
+        <button class="btn btn-outline-primary" @onclick="DetectInvoiceContracts" disabled="@_busy">
+            Contratos fatura
+        </button>
+        <button class="btn btn-outline-primary" @onclick="GenerateRecommendations" disabled="@_busy">
+            Recomendações
+        </button>
+        <button class="btn btn-outline-primary" @onclick="AssessRisk" disabled="@_busy">
+            Risco
+        </button>
+        <button class="btn btn-outline-primary" @onclick="() => ComparePeriods(false)" disabled="@_busy">
+            MoM
+        </button>
+        <button class="btn btn-outline-primary" @onclick="() => ComparePeriods(true)" disabled="@_busy">
+            YoY
+        </button>
+        <button class="btn btn-outline-primary" @onclick="DetectSeasonality" disabled="@_busy">
+            Sazonalidade
+        </button>
+        <a class="btn btn-outline-secondary" href="/insights/chat">Chat</a>
+    </div>
 </div>
 
 <ResultAlert ErrorMessage="@_error" SuccessMessage="@_success" />
@@ -23,7 +57,7 @@ else if (_items is null || _items.Count == 0)
 {
     <div class="card">
         <div class="card-body">
-            <EmptyState Message="Ainda não há insights. Gere o briefing semanal." Icon="bi-lightbulb" />
+            <EmptyState Message="Ainda não há insights. Gere um briefing, anomalias, despesas ou pagamentos recorrentes." Icon="bi-lightbulb" />
         </div>
     </div>
 }
@@ -69,19 +103,105 @@ else
         _loading = false;
     }
 
-    private async Task GenerateBriefing()
+    private async Task RunAsync(Func<Task<(bool Ok, string Message)>> action)
     {
         _busy = true;
         _error = null;
         _success = null;
-        var result = await Mediator.Send(new GenerateWeeklyBriefingCommand());
-        if (result.IsFailure)
-            _error = result.Error.ToString();
-        else
+        try
         {
-            _success = "Briefing semanal gerado.";
-            await LoadAsync();
+            var (ok, message) = await action();
+            if (ok)
+            {
+                _success = message;
+                await LoadAsync();
+            }
+            else
+                _error = message;
         }
-        _busy = false;
+        finally
+        {
+            _busy = false;
+        }
     }
+
+    private Task GenerateBriefing() => RunAsync(async () =>
+    {
+        var result = await Mediator.Send(new GenerateWeeklyBriefingCommand());
+        return result.IsFailure
+            ? (false, result.Error.ToString())
+            : (true, "Briefing semanal gerado.");
+    });
+
+    private Task DetectAnomalies() => RunAsync(async () =>
+    {
+        var result = await Mediator.Send(new DetectAnomaliesCommand());
+        return result.IsFailure
+            ? (false, result.Error.ToString())
+            : (true, $"{result.Value} anomalia(s) detetada(s).");
+    });
+
+    private Task AnalyzeExpenses() => RunAsync(async () =>
+    {
+        var result = await Mediator.Send(new AnalyzeExpensesCommand());
+        return result.IsFailure
+            ? (false, result.Error.ToString())
+            : (true, "Análise de despesas gerada.");
+    });
+
+    private Task DetectRecurring() => RunAsync(async () =>
+    {
+        var result = await Mediator.Send(new DetectRecurringPaymentsCommand());
+        return result.IsFailure
+            ? (false, result.Error.ToString())
+            : (true, $"{result.Value} pagamento(s) recorrente(s) detetado(s).");
+    });
+
+    private Task AnalyzeSuppliers() => RunAsync(async () =>
+    {
+        var result = await Mediator.Send(new AnalyzeSupplierExpensesCommand());
+        return result.IsFailure
+            ? (false, result.Error.ToString())
+            : (true, $"{result.Value} insight(s) de fornecedores gerado(s).");
+    });
+
+    private Task DetectInvoiceContracts() => RunAsync(async () =>
+    {
+        var result = await Mediator.Send(new DetectRecurringInvoiceContractsCommand());
+        return result.IsFailure
+            ? (false, result.Error.ToString())
+            : (true, $"{result.Value} contrato(s) recorrente(s) detetado(s).");
+    });
+
+    private Task GenerateRecommendations() => RunAsync(async () =>
+    {
+        var result = await Mediator.Send(new GenerateRecommendationsCommand());
+        return result.IsFailure
+            ? (false, result.Error.ToString())
+            : (true, "Recomendações geradas.");
+    });
+
+    private Task AssessRisk() => RunAsync(async () =>
+    {
+        var result = await Mediator.Send(new AssessInsolvencyRiskCommand());
+        return result.IsFailure
+            ? (false, result.Error.ToString())
+            : (true, "Risco de insolvência avaliado.");
+    });
+
+    private Task ComparePeriods(bool yoy) => RunAsync(async () =>
+    {
+        var result = await Mediator.Send(new ComparePeriodsCommand(yoy));
+        return result.IsFailure
+            ? (false, result.Error.ToString())
+            : (true, yoy ? "Comparação YoY gerada." : "Comparação MoM gerada.");
+    });
+
+    private Task DetectSeasonality() => RunAsync(async () =>
+    {
+        var result = await Mediator.Send(new DetectSeasonalityCommand());
+        return result.IsFailure
+            ? (false, result.Error.ToString())
+            : (true, "Análise de sazonalidade gerada.");
+    });
 }

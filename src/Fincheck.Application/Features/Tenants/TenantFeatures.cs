@@ -1,4 +1,5 @@
 using Fincheck.Application.Abstractions;
+using Fincheck.Application.Abstractions.Ports;
 using Fincheck.Application.Abstractions.Repositories;
 using Fincheck.Application.Authorization;
 using Fincheck.Application.Common;
@@ -89,11 +90,16 @@ public sealed class GetCurrentTenantQueryHandler : IRequestHandler<GetCurrentTen
 {
     private readonly ITenantRepository _tenants;
     private readonly ITenantContext _tenantContext;
+    private readonly IIngestionMailbox _ingestionMailbox;
 
-    public GetCurrentTenantQueryHandler(ITenantRepository tenants, ITenantContext tenantContext)
+    public GetCurrentTenantQueryHandler(
+        ITenantRepository tenants,
+        ITenantContext tenantContext,
+        IIngestionMailbox ingestionMailbox)
     {
         _tenants = tenants;
         _tenantContext = tenantContext;
+        _ingestionMailbox = ingestionMailbox;
     }
 
     public async Task<Result<TenantDto>> Handle(GetCurrentTenantQuery request, CancellationToken cancellationToken)
@@ -111,6 +117,7 @@ public sealed class GetCurrentTenantQueryHandler : IRequestHandler<GetCurrentTen
             tenant.SchemaName,
             tenant.Plan,
             tenant.Status.ToString(),
-            tenant.CreatedAt));
+            tenant.CreatedAt,
+            _ingestionMailbox.FormatAddress(tenant.SchemaName)));
     }
 }

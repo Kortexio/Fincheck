@@ -49,6 +49,15 @@ public static class ApplicationErrors
             Error.NotFound("Category.NotFound", "Category was not found.");
     }
 
+    public static class CategorizationRule
+    {
+        public static readonly Error NotFound =
+            Error.NotFound("CategorizationRule.NotFound", "Categorization rule was not found.");
+
+        public static readonly Error PatternRequired =
+            Error.Validation("CategorizationRule.PatternRequired", "Match pattern is required.");
+    }
+
     public static class BankAccount
     {
         public static readonly Error NotFound =

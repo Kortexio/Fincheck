@@ -5,6 +5,7 @@ using Fincheck.Infrastructure.AI;
 using Fincheck.Infrastructure.Banking;
 using Fincheck.Infrastructure.Documents;
 using Fincheck.Infrastructure.Email;
+using Fincheck.Infrastructure.Fx;
 using Fincheck.Infrastructure.Identity;
 using Fincheck.Infrastructure.Jobs;
 using Fincheck.Infrastructure.Options;
@@ -16,6 +17,7 @@ using Fincheck.Infrastructure.Security;
 using Fincheck.Infrastructure.Seed;
 using Fincheck.Infrastructure.Tenancy;
 using Fincheck.Infrastructure.Time;
+using Fincheck.Infrastructure.Validation;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,6 +33,9 @@ public static class DependencyInjection
         services.Configure<EnableBankingOptions>(configuration.GetSection(EnableBankingOptions.SectionName));
         services.Configure<MollieOptions>(configuration.GetSection(MollieOptions.SectionName));
         services.Configure<EmailOptions>(configuration.GetSection(EmailOptions.SectionName));
+        services.Configure<DocumentsOptions>(configuration.GetSection(DocumentsOptions.SectionName));
+        services.Configure<FxOptions>(configuration.GetSection(FxOptions.SectionName));
+        services.AddHttpClient();
 
         var connectionString = configuration.GetConnectionString("DefaultConnection")
                                ?? "Data Source=fincheck.db";
@@ -54,7 +59,7 @@ public static class DependencyInjection
             connectionString = $"Data Source={absolute};Cache=Shared";
         }
 
-        services.AddDbContext<FincheckDbContext>(options =>
+        services.AddDbContext<FincheckDbContext>((sp, options) =>
         {
             if (useSqlite)
                 options.UseSqlite(connectionString);
@@ -64,12 +69,15 @@ public static class DependencyInjection
             // EF Core 9 can flag non-deterministic model diffs (value converters / Identity).
             options.ConfigureWarnings(w =>
                 w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning));
+
+            options.AddInterceptors(sp.GetRequiredService<TenantSchemaInterceptor>());
         });
 
         services.AddHttpContextAccessor();
         services.AddScoped<IClock, SystemClock>();
         services.AddScoped<TenantContext>();
         services.AddScoped<ITenantContext>(sp => sp.GetRequiredService<TenantContext>());
+        services.AddScoped<TenantSchemaInterceptor>();
         services.AddScoped<ITenantResolver, NullTenantResolver>();
         services.AddScoped<ICurrentUser, CurrentUserService>();
         services.AddScoped<IMembershipResolver, MembershipResolver>();
@@ -106,6 +114,10 @@ public static class DependencyInjection
         services.AddScoped<ICategoryRepository>(sp => sp.GetRequiredService<CategoryRepository>());
         services.AddScoped<IChangeSync>(sp => sp.GetRequiredService<CategoryRepository>());
 
+        services.AddScoped<CategorizationRuleRepository>();
+        services.AddScoped<ICategorizationRuleRepository>(sp => sp.GetRequiredService<CategorizationRuleRepository>());
+        services.AddScoped<IChangeSync>(sp => sp.GetRequiredService<CategorizationRuleRepository>());
+
         services.AddScoped<SupplierRepository>();
         services.AddScoped<ISupplierRepository>(sp => sp.GetRequiredService<SupplierRepository>());
         services.AddScoped<IChangeSync>(sp => sp.GetRequiredService<SupplierRepository>());
@@ -136,35 +148,56 @@ public static class DependencyInjection
 
         services.AddScoped<IAccessAuditLogRepository, AccessAuditLogRepository>();
 
-        var useDemo = configuration.GetValue("Integrations:UseDemoProviders", true);
         var aiOptions = configuration.GetSection(AiOptions.SectionName).Get<AiOptions>() ?? new AiOptions();
         var bankOptions = configuration.GetSection(EnableBankingOptions.SectionName).Get<EnableBankingOptions>() ?? new EnableBankingOptions();
         var mollieOptions = configuration.GetSection(MollieOptions.SectionName).Get<MollieOptions>() ?? new MollieOptions();
         var emailOptions = configuration.GetSection(EmailOptions.SectionName).Get<EmailOptions>() ?? new EmailOptions();
+        var fxOptions = configuration.GetSection(FxOptions.SectionName).Get<FxOptions>() ?? new FxOptions();
 
-        var demoBank = useDemo || bankOptions.UseDemo;
-        var demoAi = useDemo || aiOptions.UseDemo;
-        var demoMollie = useDemo || mollieOptions.UseDemo;
-        var demoEmail = useDemo || emailOptions.UseDemo;
+        // Resolve by credentials/keys (not only global Integrations:UseDemoProviders).
+        // ApplicationId present → real Enable Banking unless EnableBanking:UseDemo is true.
+        var demoBank = bankOptions.UseDemo || string.IsNullOrWhiteSpace(bankOptions.ApplicationId);
+        // AI is controlled by Ai:UseDemo so a remote Ollama server can be used while other adapters stay in demo.
+        var demoAi = aiOptions.UseDemo;
+        var demoMollie = mollieOptions.UseDemo || string.IsNullOrWhiteSpace(mollieOptions.ApiKey);
+        var demoFx = fxOptions.UseDemo;
+        var provider = emailOptions.Provider?.Trim() ?? "Demo";
+        var demoEmail = emailOptions.UseDemo
+            || string.Equals(provider, "Demo", StringComparison.OrdinalIgnoreCase)
+            || (string.Equals(provider, "imap", StringComparison.OrdinalIgnoreCase)
+                && string.IsNullOrWhiteSpace(emailOptions.ImapUser));
 
+        services.AddSingleton<DemoBankAggregator>();
         if (demoBank)
-            services.AddScoped<IBankAggregator, DemoBankAggregator>();
+            services.AddScoped<IBankAggregator>(sp => sp.GetRequiredService<DemoBankAggregator>());
         else
             services.AddHttpClient<IBankAggregator, EnableBankingAggregator>();
-
         services.AddScoped<DemoAiInsightGenerator>();
         services.AddScoped<DemoCategorizer>();
+        services.AddScoped<DemoFinancialChat>();
         if (demoAi)
         {
             services.AddScoped<IAiInsightGenerator>(sp => sp.GetRequiredService<DemoAiInsightGenerator>());
             services.AddScoped<ICategorizer>(sp => sp.GetRequiredService<DemoCategorizer>());
+            services.AddScoped<IFinancialChat>(sp => sp.GetRequiredService<DemoFinancialChat>());
         }
         else
         {
             services.AddHttpClient<OllamaInsightGenerator>();
             services.AddScoped<IAiInsightGenerator>(sp => sp.GetRequiredService<OllamaInsightGenerator>());
-            services.AddScoped<ICategorizer, DemoCategorizer>();
+            services.AddHttpClient<OllamaCategorizer>();
+            services.AddScoped<ICategorizer>(sp => sp.GetRequiredService<OllamaCategorizer>());
+            services.AddHttpClient<OllamaFinancialChat>();
+            services.AddScoped<IFinancialChat>(sp => sp.GetRequiredService<OllamaFinancialChat>());
         }
+
+        services.AddSingleton<DemoFxRateProvider>();
+        if (demoFx)
+            services.AddScoped<IFxRateProvider>(sp => sp.GetRequiredService<DemoFxRateProvider>());
+        else
+            services.AddHttpClient<IFxRateProvider, EcbHttpFxRateProvider>();
+
+        services.AddScoped<IIngestionMailbox, ConfiguredIngestionMailbox>();
 
         services.AddScoped<DemoEmailConnector>();
         services.AddScoped<GmailEmailConnector>();
@@ -175,7 +208,7 @@ public static class DependencyInjection
             if (demoEmail)
                 return sp.GetRequiredService<DemoEmailConnector>();
 
-            return emailOptions.Provider.ToLowerInvariant() switch
+            return provider.ToLowerInvariant() switch
             {
                 "gmail" => sp.GetRequiredService<GmailEmailConnector>(),
                 "outlook" => sp.GetRequiredService<OutlookEmailConnector>(),
@@ -190,19 +223,33 @@ public static class DependencyInjection
             services.AddScoped<IEmailSender, SmtpEmailSender>();
 
         services.AddScoped<IPdfTextExtractor, PdfTextExtractor>();
-        services.AddScoped<IDocumentParser, DemoDocumentParser>();
+        services.AddScoped<DemoDocumentParser>();
+        if (demoAi)
+            services.AddScoped<IDocumentParser>(sp => sp.GetRequiredService<DemoDocumentParser>());
+        else
+        {
+            services.AddHttpClient<OllamaDocumentParser>();
+            services.AddScoped<IDocumentParser>(sp => sp.GetRequiredService<OllamaDocumentParser>());
+        }
         services.AddScoped<IDocumentNormalizer, DocumentNormalizer>();
         services.AddScoped<IReviewQueue, ReviewQueue>();
         services.AddScoped<IReportExporter, ReportExporter>();
 
+        services.AddScoped<DemoNifValidator>();
+        services.AddHttpClient<HttpAtNifValidator>();
+        if (demoAi)
+            services.AddScoped<INifValidator>(sp => sp.GetRequiredService<DemoNifValidator>());
+        else
+            services.AddScoped<INifValidator>(sp => sp.GetRequiredService<HttpAtNifValidator>());
+
+        services.AddScoped<IActionAuditWriter, ActionAuditWriter>();
+
         services.AddScoped<DemoSubscriptionGateway>();
+        services.AddHttpClient<MollieSubscriptionGateway>();
         if (demoMollie)
             services.AddScoped<ISubscriptionGateway>(sp => sp.GetRequiredService<DemoSubscriptionGateway>());
         else
-        {
-            services.AddHttpClient<MollieSubscriptionGateway>();
             services.AddScoped<ISubscriptionGateway>(sp => sp.GetRequiredService<MollieSubscriptionGateway>());
-        }
 
         services.AddHostedService<BankSyncBackgroundService>();
         services.AddHostedService<WeeklyBriefingBackgroundService>();

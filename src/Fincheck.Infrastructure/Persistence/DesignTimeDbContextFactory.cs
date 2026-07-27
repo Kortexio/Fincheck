@@ -23,13 +23,19 @@ public sealed class DesignTimeDbContextFactory : IDesignTimeDbContextFactory<Fin
 
         var connectionString = config.GetConnectionString("DefaultConnection")
                                ?? "Data Source=fincheck-design.db";
+        var useSqlite = config.GetValue("Database:UseSqlite", false)
+                        || connectionString.Contains("Data Source=", StringComparison.OrdinalIgnoreCase)
+                        || connectionString.Contains("DataSource=", StringComparison.OrdinalIgnoreCase)
+                        || connectionString.Contains("Filename=", StringComparison.OrdinalIgnoreCase);
 
         var options = new DbContextOptionsBuilder<FincheckDbContext>();
-        if (connectionString.Contains("Data Source=", StringComparison.OrdinalIgnoreCase)
-            || connectionString.Contains("Filename=", StringComparison.OrdinalIgnoreCase))
+        if (useSqlite)
             options.UseSqlite(connectionString);
         else
             options.UseNpgsql(connectionString);
+
+        options.ConfigureWarnings(w =>
+            w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning));
 
         return new FincheckDbContext(options.Options);
     }

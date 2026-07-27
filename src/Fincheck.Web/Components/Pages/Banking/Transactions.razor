@@ -2,13 +2,14 @@
 @attribute [Authorize]
 @rendermode InteractiveServer
 @using Fincheck.Application.Features.Banking
+@using Fincheck.Application.Features.Categories
 @inject IMediator Mediator
 
 <PageTitle>Transações</PageTitle>
 
 <h3 class="mb-3">Transações</h3>
 
-<ResultAlert ErrorMessage="@_error" />
+<ResultAlert ErrorMessage="@_error" SuccessMessage="@_success" />
 
 <div class="card mb-3">
     <div class="card-body">
@@ -34,6 +35,30 @@
     </div>
 </div>
 
+@if (_selected.Count > 0)
+{
+    <div class="card mb-3">
+        <div class="card-body d-flex flex-wrap gap-2 align-items-end">
+            <div>
+                <label class="form-label">Recategorizar @_selected.Count selecionada(s)</label>
+                <InputSelect class="form-select" @bind-Value="_batchCategoryId">
+                    <option value="@Guid.Empty">— categoria —</option>
+                    @foreach (var c in _categories)
+                    {
+                        <option value="@c.Id">@c.Name</option>
+                    }
+                </InputSelect>
+            </div>
+            <button class="btn btn-primary" @onclick="BatchRecategorizeAsync" disabled="@_busy">
+                Aplicar
+            </button>
+            <button class="btn btn-outline-secondary" @onclick="ClearSelection" disabled="@_busy">
+                Limpar seleção
+            </button>
+        </div>
+    </div>
+}
+
 @if (_loading)
 {
     <LoadingSpinner />
@@ -58,6 +83,7 @@ else
                 <table class="table table-striped mb-0">
                     <thead>
                         <tr>
+                            <th style="width:2rem"></th>
                             <th>Data</th>
                             <th>Descrição</th>
                             <th class="text-end">Montante</th>
@@ -69,6 +95,11 @@ else
                         @foreach (var t in _page.Items)
                         {
                             <tr class="@(t.IsAnomaly ? "table-warning" : null)">
+                                <td>
+                                    <input type="checkbox"
+                                           checked="@_selected.Contains(t.Id)"
+                                           @onchange="e => ToggleSelect(t.Id, (bool)(e.Value ?? false))" />
+                                </td>
                                 <td>@t.BookedAt.ToLocalTime().ToString("d")</td>
                                 <td>@t.Description</td>
                                 <td class="text-end @(t.Amount < 0 ? "text-danger" : "text-success")">
@@ -101,13 +132,24 @@ else
 
 @code {
     private bool _loading = true;
+    private bool _busy;
     private string? _error;
+    private string? _success;
     private DateTime? _from = DateTime.Today.AddDays(-30);
     private DateTime? _to = DateTime.Today;
     private string? _search;
     private PagedResult<BankTransactionDto>? _page;
+    private readonly HashSet<Guid> _selected = [];
+    private IReadOnlyList<CategoryDto> _categories = [];
+    private Guid _batchCategoryId = Guid.Empty;
 
-    protected override async Task OnInitializedAsync() => await LoadAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        var cats = await Mediator.Send(new ListCategoriesQuery());
+        if (cats.IsSuccess)
+            _categories = cats.Value;
+        await LoadAsync();
+    }
 
     private async Task LoadAsync()
     {
@@ -126,5 +168,30 @@ else
             _page = result.Value;
 
         _loading = false;
+    }
+
+    private void ToggleSelect(Guid id, bool selected)
+    {
+        if (selected) _selected.Add(id);
+        else _selected.Remove(id);
+    }
+
+    private void ClearSelection() => _selected.Clear();
+
+    private async Task BatchRecategorizeAsync()
+    {
+        _busy = true;
+        _error = null;
+        _success = null;
+        var result = await Mediator.Send(new BatchRecategorizeCommand(_selected.ToList(), _batchCategoryId));
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+        {
+            _success = $"{result.Value} transação(ões) recategorizada(s).";
+            _selected.Clear();
+            await LoadAsync();
+        }
+        _busy = false;
     }
 }

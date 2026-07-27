@@ -1,0 +1,79 @@
+@page "/billing/demo/checkout"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using Fincheck.Application.Features.Subscriptions
+@using Fincheck.Domain.Enums
+@inject IMediator Mediator
+@inject NavigationManager Navigation
+
+<PageTitle>Confirmar checkout</PageTitle>
+
+<h3 class="mb-3">Confirmar subscrição (demo)</h3>
+
+<ResultAlert ErrorMessage="@_error" SuccessMessage="@_success" />
+
+@if (_loading)
+{
+    <LoadingSpinner />
+}
+else if (_confirmed)
+{
+    <div class="callout callout-success">
+        Plano <strong>@_plan</strong> ativado. <a href="/subscription">Voltar à subscrição</a>
+    </div>
+}
+else
+{
+    <div class="card">
+        <div class="card-body">
+            <p>Sessão: <code>@_session</code></p>
+            <p>Plano selecionado: <strong>@_plan</strong></p>
+            <button class="btn btn-primary" @onclick="ConfirmAsync" disabled="@_busy">
+                Confirmar e ativar
+            </button>
+            <a class="btn btn-outline-secondary ms-2" href="/subscription">Cancelar</a>
+        </div>
+    </div>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "session")]
+    public string? Session { get; set; }
+
+    [SupplyParameterFromQuery(Name = "plan")]
+    public string? Plan { get; set; }
+
+    private bool _loading = true;
+    private bool _busy;
+    private bool _confirmed;
+    private string? _error;
+    private string? _success;
+    private string _session = string.Empty;
+    private SubscriptionPlan _plan = SubscriptionPlan.Starter;
+
+    protected override void OnInitialized()
+    {
+        _session = Session ?? string.Empty;
+        if (!Enum.TryParse<SubscriptionPlan>(Plan, ignoreCase: true, out _plan))
+            _error = "Plano inválido na query string.";
+        _loading = false;
+    }
+
+    private async Task ConfirmAsync()
+    {
+        if (!string.IsNullOrWhiteSpace(_error))
+            return;
+
+        _busy = true;
+        _error = null;
+        var result = await Mediator.Send(new ConfirmCheckoutCommand(_plan));
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+        {
+            _confirmed = true;
+            _success = $"Plano {_plan} confirmado.";
+        }
+        _busy = false;
+    }
+}

@@ -15,7 +15,8 @@ public sealed class Invoice : AggregateRoot
         SupplierId supplierId,
         Money total,
         DateOnly dueDate,
-        InvoiceStatus status)
+        InvoiceStatus status,
+        BankTransactionId? matchedBankTransactionId = null)
     {
         Id = id;
         TenantId = tenantId;
@@ -23,6 +24,7 @@ public sealed class Invoice : AggregateRoot
         Total = total;
         DueDate = dueDate;
         Status = status;
+        MatchedBankTransactionId = matchedBankTransactionId;
     }
 
     public InvoiceId Id { get; }
@@ -31,6 +33,7 @@ public sealed class Invoice : AggregateRoot
     public Money Total { get; private set; }
     public DateOnly DueDate { get; private set; }
     public InvoiceStatus Status { get; private set; }
+    public BankTransactionId? MatchedBankTransactionId { get; private set; }
 
     public static Invoice CreateFromExtraction(
         TenantId tenantId,
@@ -91,6 +94,23 @@ public sealed class Invoice : AggregateRoot
         return Result.Success();
     }
 
+    public Result ReconcileWith(BankTransactionId transactionId)
+    {
+        if (Status is InvoiceStatus.Rejected)
+            return Result.Failure(DomainErrors.Invoice.CannotMarkPaid);
+
+        MatchedBankTransactionId = transactionId;
+        if (Status is InvoiceStatus.Approved or InvoiceStatus.Overdue)
+        {
+            Status = InvoiceStatus.Paid;
+            Raise(new InvoicePaid(TenantId, Id, DateTimeOffset.UtcNow));
+        }
+
+        return Result.Success();
+    }
+
+    public void ClearReconciliation() => MatchedBankTransactionId = null;
+
     public bool IsOverdue(DateOnly today) =>
         Status is InvoiceStatus.Approved && DueDate < today;
 
@@ -106,6 +126,7 @@ public sealed class Invoice : AggregateRoot
         SupplierId supplierId,
         Money total,
         DateOnly dueDate,
-        InvoiceStatus status) =>
-        new(id, tenantId, supplierId, total, dueDate, status);
+        InvoiceStatus status,
+        BankTransactionId? matchedBankTransactionId = null) =>
+        new(id, tenantId, supplierId, total, dueDate, status, matchedBankTransactionId);
 }

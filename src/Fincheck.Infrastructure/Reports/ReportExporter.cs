@@ -13,6 +13,11 @@ namespace Fincheck.Infrastructure.Reports;
 
 public sealed class ReportExporter : IReportExporter
 {
+    private static readonly string[] FixedCostCategoryHints =
+    [
+        "rent", "renda", "utilities", "telecom", "insurance", "seguro", "subscription", "salário", "salary", "fixed"
+    ];
+
     private readonly IBankTransactionRepository _transactions;
     private readonly IBankAccountRepository _accounts;
     private readonly ICategoryRepository _categories;
@@ -149,5 +154,207 @@ public sealed class ReportExporter : IReportExporter
             $"categories_{periodStart:yyyyMMdd}_{periodEnd:yyyyMMdd}.xlsx",
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             stream.ToArray());
+    }
+
+    public async Task<ReportFile> ExportFixedCostsAsync(
+        TenantId tenantId,
+        DateOnly periodStart,
+        DateOnly periodEnd,
+        CancellationToken ct = default)
+    {
+        var txs = await _transactions.ListByPeriodAsync(tenantId, periodStart, periodEnd, ct);
+        var categories = await _categories.ListByTenantAsync(tenantId, ct);
+        var catNames = categories.ToDictionary(c => c.Id.Value, c => c.Name);
+
+        var outflows = txs.Where(t => t.Amount.Amount < 0).ToList();
+
+        // Recurring detection by normalized description (appear 2+ times).
+        var recurring = outflows
+            .GroupBy(t => NormalizeDescription(t.Description))
+            .Where(g => !string.IsNullOrWhiteSpace(g.Key) && g.Count() >= 2)
+            .Select(g => new
+            {
+                Pattern = g.Key,
+                Average = g.Average(t => Math.Abs(t.Amount.Amount)),
+                Count = g.Count(),
+                Source = "Recurring"
+            })
+            .ToList();
+
+        // Also include categorized fixed-cost-like expenses (once).
+        var byCategory = outflows
+            .Where(t => t.CategoryId is not null
+                        && catNames.TryGetValue(t.CategoryId.Value.Value, out var name)
+                        && FixedCostCategoryHints.Any(h => name.Contains(h, StringComparison.OrdinalIgnoreCase)))
+            .GroupBy(t => catNames[t.CategoryId!.Value.Value])
+            .Select(g => new
+            {
+                Pattern = g.Key,
+                Average = g.Average(t => Math.Abs(t.Amount.Amount)),
+                Count = g.Count(),
+                Source = "Category"
+            })
+            .ToList();
+
+        var rows = recurring
+            .Concat(byCategory)
+            .GroupBy(x => x.Pattern, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.OrderByDescending(x => x.Count).First())
+            .OrderByDescending(x => x.Average)
+            .ToList();
+
+        using var workbook = new XLWorkbook();
+        var sheet = workbook.Worksheets.Add("FixedCosts");
+        sheet.Cell(1, 1).Value = "Pattern";
+        sheet.Cell(1, 2).Value = "AverageAmount";
+        sheet.Cell(1, 3).Value = "Occurrences";
+        sheet.Cell(1, 4).Value = "Source";
+
+        for (var i = 0; i < rows.Count; i++)
+        {
+            sheet.Cell(i + 2, 1).Value = rows[i].Pattern;
+            sheet.Cell(i + 2, 2).Value = rows[i].Average;
+            sheet.Cell(i + 2, 3).Value = rows[i].Count;
+            sheet.Cell(i + 2, 4).Value = rows[i].Source;
+        }
+
+        using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        return new ReportFile(
+            $"fixed_costs_{periodStart:yyyyMMdd}_{periodEnd:yyyyMMdd}.xlsx",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            stream.ToArray());
+    }
+
+    public async Task<ReportFile> ExportAccountantTocCsvAsync(
+        TenantId tenantId,
+        DateOnly periodStart,
+        DateOnly periodEnd,
+        CancellationToken ct = default)
+    {
+        var txs = await _transactions.ListByPeriodAsync(tenantId, periodStart, periodEnd, ct);
+        var categories = await _categories.ListByTenantAsync(tenantId, ct);
+        var catNames = categories.ToDictionary(c => c.Id.Value, c => c.Name);
+
+        var sb = new StringBuilder();
+        sb.AppendLine("Date,Description,Category,Amount,IVA23");
+        foreach (var tx in txs)
+        {
+            var category = tx.CategoryId is not null && catNames.TryGetValue(tx.CategoryId.Value.Value, out var n)
+                ? n
+                : "Uncategorized";
+            var amount = tx.Amount.Amount;
+            // Stub: assume amounts are VAT-inclusive at 23%.
+            var iva = Math.Round(Math.Abs(amount) * 0.23m / 1.23m, 2, MidpointRounding.AwayFromZero);
+
+            sb.Append(DateOnly.FromDateTime(tx.BookedAt.UtcDateTime).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).Append(',')
+                .Append('"').Append(tx.Description.Replace("\"", "\"\"")).Append('"').Append(',')
+                .Append('"').Append(category.Replace("\"", "\"\"")).Append('"').Append(',')
+                .Append(amount.ToString(CultureInfo.InvariantCulture)).Append(',')
+                .Append(iva.ToString(CultureInfo.InvariantCulture))
+                .AppendLine();
+        }
+
+        return new ReportFile(
+            $"toc_{periodStart:yyyyMMdd}_{periodEnd:yyyyMMdd}.csv",
+            "text/csv",
+            Encoding.UTF8.GetBytes(sb.ToString()));
+    }
+
+    public async Task<ReportFile> ExportForecastAsync(
+        TenantId tenantId,
+        string format,
+        int horizonMonths = 3,
+        CancellationToken ct = default)
+    {
+        var accounts = await _accounts.ListByTenantAsync(tenantId, ct);
+        var balance = accounts.Sum(a => a.Balance.Amount);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var historyStart = today.AddMonths(-3);
+        var txs = await _transactions.ListByPeriodAsync(tenantId, historyStart, today, ct);
+        var monthlyNet = txs.Sum(t => t.Amount.Amount) / 3m;
+        var stored = await _forecasts.GetLatestAsync(tenantId, ct);
+
+        var months = Enumerable.Range(1, Math.Clamp(horizonMonths, 1, 12))
+            .Select(i =>
+            {
+                var month = today.AddMonths(i);
+                var projected = balance + monthlyNet * i;
+                return new
+                {
+                    Month = month.ToString("yyyy-MM", CultureInfo.InvariantCulture),
+                    ProjectedBalance = projected,
+                    AssumedNet = monthlyNet
+                };
+            })
+            .ToList();
+
+        if (string.Equals(format, "xlsx", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(format, "excel", StringComparison.OrdinalIgnoreCase))
+        {
+            using var workbook = new XLWorkbook();
+            var sheet = workbook.Worksheets.Add("Forecast");
+            sheet.Cell(1, 1).Value = "Month";
+            sheet.Cell(1, 2).Value = "ProjectedBalance";
+            sheet.Cell(1, 3).Value = "AssumedMonthlyNet";
+            sheet.Cell(1, 4).Value = "StartingBalance";
+            if (stored is not null)
+                sheet.Cell(1, 5).Value = "StoredForecast";
+
+            for (var i = 0; i < months.Count; i++)
+            {
+                sheet.Cell(i + 2, 1).Value = months[i].Month;
+                sheet.Cell(i + 2, 2).Value = months[i].ProjectedBalance;
+                sheet.Cell(i + 2, 3).Value = months[i].AssumedNet;
+                sheet.Cell(i + 2, 4).Value = balance;
+                if (stored is not null)
+                    sheet.Cell(i + 2, 5).Value = stored.ProjectedBalance.Amount;
+            }
+
+            using var stream = new MemoryStream();
+            workbook.SaveAs(stream);
+            return new ReportFile(
+                $"forecast_{horizonMonths}m.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                stream.ToArray());
+        }
+
+        var bytes = Document.Create(container =>
+        {
+            container.Page(page =>
+            {
+                page.Margin(40);
+                page.Header().Text($"Fincheck — {horizonMonths}-Month Forecast").SemiBold().FontSize(18);
+                page.Content().Column(col =>
+                {
+                    col.Spacing(6);
+                    col.Item().Text($"Starting balance: {balance:0.00}");
+                    col.Item().Text($"Assumed monthly net (last 3 months avg): {monthlyNet:0.00}");
+                    if (stored is not null)
+                        col.Item().Text($"Latest stored forecast ({stored.HorizonDays}d): {stored.ProjectedBalance}");
+                    col.Item().Text("Projections:").SemiBold();
+                    foreach (var m in months)
+                        col.Item().Text($"{m.Month}: {m.ProjectedBalance:0.00}");
+                });
+                page.Footer().AlignCenter().Text($"Generated {DateTime.UtcNow:u}");
+            });
+        }).GeneratePdf();
+
+        return new ReportFile(
+            $"forecast_{horizonMonths}m.pdf",
+            "application/pdf",
+            bytes);
+    }
+
+    private static string NormalizeDescription(string description)
+    {
+        if (string.IsNullOrWhiteSpace(description))
+            return string.Empty;
+
+        var tokens = description.Trim().ToLowerInvariant()
+            .Split([' ', '\t', '-', '/', ',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(t => t.Length >= 3)
+            .Take(3);
+        return string.Join(' ', tokens);
     }
 }

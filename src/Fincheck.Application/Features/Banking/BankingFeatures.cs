@@ -45,6 +45,7 @@ public sealed class StartBankConnectionCommandHandler : IRequestHandler<StartBan
         var session = await _aggregator.StartConnectionAsync(
             _tenantContext.TenantId,
             request.Provider,
+            connection.Id,
             cancellationToken);
 
         await _uow.SaveChangesAsync(cancellationToken);
@@ -97,7 +98,7 @@ public sealed class CompleteBankConnectionCommandHandler : IRequestHandler<Compl
         var connection = await _connections.GetByIdAsync(sync.ConnectionId, _tenantContext.TenantId, cancellationToken);
         if (connection is not null)
         {
-            connection.MarkConnected(sync.ConnectionId.Value.ToString());
+            connection.MarkConnected(sync.ExternalSessionId ?? sync.ConnectionId.Value.ToString("N"));
             connection.MarkSynced(_clock.UtcNow);
         }
 
@@ -108,6 +109,7 @@ public sealed class CompleteBankConnectionCommandHandler : IRequestHandler<Compl
 
     private async Task PersistSyncAsync(Abstractions.Models.BankSyncResult sync, CancellationToken ct)
     {
+        var createdAccounts = new List<BankAccount>();
         foreach (var account in sync.Accounts)
         {
             var ibanResult = Iban.Create(account.Iban);
@@ -124,14 +126,35 @@ public sealed class CompleteBankConnectionCommandHandler : IRequestHandler<Compl
                 balance);
             entity.UpdateBalance(balance, _clock.UtcNow);
             await _accounts.AddAsync(entity, ct);
+            createdAccounts.Add(entity);
+        }
+
+        var syncAccountIds = sync.Transactions.Select(t => t.BankAccountId).Distinct().ToList();
+        var remap = new Dictionary<BankAccountId, BankAccountId>();
+        if (createdAccounts.Count == 1)
+        {
+            foreach (var id in syncAccountIds)
+                remap[id] = createdAccounts[0].Id;
+        }
+        else
+        {
+            for (var i = 0; i < Math.Min(syncAccountIds.Count, createdAccounts.Count); i++)
+                remap[syncAccountIds[i]] = createdAccounts[i].Id;
         }
 
         foreach (var tx in sync.Transactions)
         {
+            if (!remap.TryGetValue(tx.BankAccountId, out var accountId))
+            {
+                if (createdAccounts.Count == 0)
+                    continue;
+                accountId = createdAccounts[0].Id;
+            }
+
             var amount = Money.FromSigned(tx.Amount, tx.Currency);
             var entity = BankTransaction.Create(
                 _tenantContext.TenantId,
-                tx.BankAccountId,
+                accountId,
                 amount,
                 tx.Description,
                 tx.BookedAt);
@@ -327,5 +350,78 @@ public sealed class ReconnectBankAccountCommandHandler : IRequestHandler<Reconne
 
         var url = await _aggregator.GetReconnectUrlAsync(account.BankConnectionId, cancellationToken);
         return Result.Success(url);
+    }
+}
+
+[RequirePermission(Permission.ManageBankAccounts)]
+public sealed record ListBankConnectionsQuery : IRequest<Result<IReadOnlyList<BankConnectionDto>>>;
+
+public sealed class ListBankConnectionsQueryHandler
+    : IRequestHandler<ListBankConnectionsQuery, Result<IReadOnlyList<BankConnectionDto>>>
+{
+    private readonly IBankConnectionRepository _connections;
+    private readonly ITenantContext _tenantContext;
+
+    public ListBankConnectionsQueryHandler(IBankConnectionRepository connections, ITenantContext tenantContext)
+    {
+        _connections = connections;
+        _tenantContext = tenantContext;
+    }
+
+    public async Task<Result<IReadOnlyList<BankConnectionDto>>> Handle(
+        ListBankConnectionsQuery request,
+        CancellationToken cancellationToken)
+    {
+        if (!_tenantContext.HasTenant)
+            return Result.Failure<IReadOnlyList<BankConnectionDto>>(ApplicationErrors.Common.TenantRequired);
+
+        var items = await _connections.ListByTenantAsync(_tenantContext.TenantId, cancellationToken);
+        var dtos = items.Select(c => new BankConnectionDto(
+            c.Id.Value,
+            c.Provider,
+            c.Status.ToString(),
+            c.ExternalConnectionId,
+            c.CreatedAt,
+            c.LastSyncedAt)).ToList();
+
+        return Result.Success<IReadOnlyList<BankConnectionDto>>(dtos);
+    }
+}
+
+[RequirePermission(Permission.ManageBankAccounts)]
+public sealed record RevokeBankConnectionCommand(Guid ConnectionId) : IRequest<Result>;
+
+public sealed class RevokeBankConnectionCommandHandler : IRequestHandler<RevokeBankConnectionCommand, Result>
+{
+    private readonly IBankConnectionRepository _connections;
+    private readonly ITenantContext _tenantContext;
+    private readonly IUnitOfWork _uow;
+
+    public RevokeBankConnectionCommandHandler(
+        IBankConnectionRepository connections,
+        ITenantContext tenantContext,
+        IUnitOfWork uow)
+    {
+        _connections = connections;
+        _tenantContext = tenantContext;
+        _uow = uow;
+    }
+
+    public async Task<Result> Handle(RevokeBankConnectionCommand request, CancellationToken cancellationToken)
+    {
+        if (!_tenantContext.HasTenant)
+            return Result.Failure(ApplicationErrors.Common.TenantRequired);
+
+        var connection = await _connections.GetByIdAsync(
+            BankConnectionId.From(request.ConnectionId),
+            _tenantContext.TenantId,
+            cancellationToken);
+
+        if (connection is null)
+            return Result.Failure(ApplicationErrors.BankAccount.NotFound);
+
+        connection.MarkRevoked();
+        await _uow.SaveChangesAsync(cancellationToken);
+        return Result.Success();
     }
 }

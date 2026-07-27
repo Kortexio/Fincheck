@@ -107,3 +107,103 @@ public sealed class ExportCategoryStatementCommandHandler
         return Result.Success(file);
     }
 }
+
+[RequirePermission(Permission.ExportReports)]
+public sealed record ExportFixedCostReportCommand(DateOnly PeriodStart, DateOnly PeriodEnd)
+    : IRequest<Result<ReportFile>>;
+
+public sealed class ExportFixedCostReportCommandHandler
+    : IRequestHandler<ExportFixedCostReportCommand, Result<ReportFile>>
+{
+    private readonly IReportExporter _exporter;
+    private readonly ITenantContext _tenantContext;
+
+    public ExportFixedCostReportCommandHandler(IReportExporter exporter, ITenantContext tenantContext)
+    {
+        _exporter = exporter;
+        _tenantContext = tenantContext;
+    }
+
+    public async Task<Result<ReportFile>> Handle(
+        ExportFixedCostReportCommand request,
+        CancellationToken cancellationToken)
+    {
+        if (!_tenantContext.HasTenant)
+            return Result.Failure<ReportFile>(ApplicationErrors.Common.TenantRequired);
+
+        var file = await _exporter.ExportFixedCostsAsync(
+            _tenantContext.TenantId,
+            request.PeriodStart,
+            request.PeriodEnd,
+            cancellationToken);
+
+        return Result.Success(file);
+    }
+}
+
+[RequirePermission(Permission.ExportReports)]
+public sealed record ExportAccountantTocReportCommand(DateOnly PeriodStart, DateOnly PeriodEnd)
+    : IRequest<Result<ReportFile>>;
+
+public sealed class ExportAccountantTocReportCommandHandler
+    : IRequestHandler<ExportAccountantTocReportCommand, Result<ReportFile>>
+{
+    private readonly IReportExporter _exporter;
+    private readonly ITenantContext _tenantContext;
+
+    public ExportAccountantTocReportCommandHandler(IReportExporter exporter, ITenantContext tenantContext)
+    {
+        _exporter = exporter;
+        _tenantContext = tenantContext;
+    }
+
+    public async Task<Result<ReportFile>> Handle(
+        ExportAccountantTocReportCommand request,
+        CancellationToken cancellationToken)
+    {
+        if (!_tenantContext.HasTenant)
+            return Result.Failure<ReportFile>(ApplicationErrors.Common.TenantRequired);
+
+        var file = await _exporter.ExportAccountantTocCsvAsync(
+            _tenantContext.TenantId,
+            request.PeriodStart,
+            request.PeriodEnd,
+            cancellationToken);
+
+        return Result.Success(file);
+    }
+}
+
+[RequirePermission(Permission.ExportReports)]
+public sealed record ExportForecastReportCommand(string Format = "pdf", int HorizonMonths = 3)
+    : IRequest<Result<ReportFile>>;
+
+public sealed class ExportForecastReportCommandHandler
+    : IRequestHandler<ExportForecastReportCommand, Result<ReportFile>>
+{
+    private readonly IReportExporter _exporter;
+    private readonly ITenantContext _tenantContext;
+
+    public ExportForecastReportCommandHandler(IReportExporter exporter, ITenantContext tenantContext)
+    {
+        _exporter = exporter;
+        _tenantContext = tenantContext;
+    }
+
+    public async Task<Result<ReportFile>> Handle(
+        ExportForecastReportCommand request,
+        CancellationToken cancellationToken)
+    {
+        if (!_tenantContext.HasTenant)
+            return Result.Failure<ReportFile>(ApplicationErrors.Common.TenantRequired);
+
+        var format = string.IsNullOrWhiteSpace(request.Format) ? "pdf" : request.Format.Trim().ToLowerInvariant();
+        var file = await _exporter.ExportForecastAsync(
+            _tenantContext.TenantId,
+            format,
+            request.HorizonMonths <= 0 ? 3 : request.HorizonMonths,
+            cancellationToken);
+
+        return Result.Success(file);
+    }
+}

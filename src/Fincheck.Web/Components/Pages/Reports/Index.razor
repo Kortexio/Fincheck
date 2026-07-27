@@ -6,43 +6,109 @@
 
 <h3 class="mb-3">Relatórios</h3>
 
-<div class="row">
+<div class="card mb-3">
+    <div class="card-body">
+        <div class="row g-2 align-items-end">
+            <div class="col-md-3">
+                <label class="form-label">De</label>
+                <InputDate class="form-control" @bind-Value="_from" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Até</label>
+                <InputDate class="form-control" @bind-Value="_to" />
+            </div>
+            <div class="col-md-6">
+                <p class="text-muted mb-0 small">O período aplica-se aos exports abaixo (exceto forecast a 3 meses).</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-3">
     <div class="col-md-6">
-        <div class="card">
+        <div class="card h-100">
             <div class="card-header">
                 <h3 class="card-title">Transações (CSV)</h3>
             </div>
             <div class="card-body">
                 <p class="text-muted">Exportar transações do período selecionado em CSV.</p>
-                <a class="btn btn-primary" href="/api/reports/transactions.csv" target="_blank">
+                <a class="btn btn-primary" href="@TransactionsCsvUrl" target="_blank">
                     <i class="bi bi-download me-1"></i>Descarregar CSV
                 </a>
             </div>
         </div>
     </div>
     <div class="col-md-6">
-        <div class="card">
+        <div class="card h-100">
             <div class="card-header">
                 <h3 class="card-title">Cash flow (PDF)</h3>
             </div>
             <div class="card-body">
-                <p class="text-muted">Relatório mensal de cash flow em PDF.</p>
+                <p class="text-muted">Relatório de cash flow em PDF para o período.</p>
                 <a class="btn btn-primary" href="@CashFlowPdfUrl" target="_blank">
                     <i class="bi bi-filetype-pdf me-1"></i>Descarregar PDF
                 </a>
             </div>
         </div>
     </div>
+    <div class="col-md-6">
+        <div class="card h-100">
+            <div class="card-header">
+                <h3 class="card-title">Custos fixos (Excel)</h3>
+            </div>
+            <div class="card-body">
+                <p class="text-muted">Detecção de recorrentes e categorias de custo fixo.</p>
+                <a class="btn btn-primary" href="@FixedCostsUrl" target="_blank">
+                    <i class="bi bi-file-earmark-excel me-1"></i>Descarregar Excel
+                </a>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card h-100">
+            <div class="card-header">
+                <h3 class="card-title">TOC / Contabilista (CSV)</h3>
+            </div>
+            <div class="card-body">
+                <p class="text-muted">Data, descrição, categoria, montante e coluna IVA 23% (stub).</p>
+                <a class="btn btn-primary" href="@TocCsvUrl" target="_blank">
+                    <i class="bi bi-download me-1"></i>Descarregar CSV
+                </a>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card h-100">
+            <div class="card-header">
+                <h3 class="card-title">Forecast 3 meses</h3>
+            </div>
+            <div class="card-body">
+                <p class="text-muted">Projeção a 3 meses (PDF ou Excel).</p>
+                <div class="d-flex gap-2">
+                    <a class="btn btn-primary" href="/api/reports/forecast.pdf" target="_blank">
+                        <i class="bi bi-filetype-pdf me-1"></i>PDF
+                    </a>
+                    <a class="btn btn-outline-primary" href="/api/reports/forecast.xlsx" target="_blank">
+                        <i class="bi bi-file-earmark-excel me-1"></i>Excel
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
 </div>
 
 @code {
-    private string CashFlowPdfUrl
-    {
-        get
-        {
-            var end = DateOnly.FromDateTime(DateTime.Today);
-            var start = end.AddMonths(-1);
-            return $"/api/reports/cashflow.pdf?periodStart={start:yyyy-MM-dd}&periodEnd={end:yyyy-MM-dd}";
-        }
-    }
+    private DateTime? _from = DateTime.Today.AddMonths(-1);
+    private DateTime? _to = DateTime.Today;
+
+    private DateOnly FromDate => DateOnly.FromDateTime(_from ?? DateTime.Today.AddMonths(-1));
+    private DateOnly ToDate => DateOnly.FromDateTime(_to ?? DateTime.Today);
+
+    private string PeriodQuery => $"from={FromDate:yyyy-MM-dd}&to={ToDate:yyyy-MM-dd}";
+    private string PeriodStartEndQuery => $"periodStart={FromDate:yyyy-MM-dd}&periodEnd={ToDate:yyyy-MM-dd}";
+
+    private string TransactionsCsvUrl => $"/api/reports/transactions.csv?{PeriodQuery}";
+    private string CashFlowPdfUrl => $"/api/reports/cashflow.pdf?{PeriodStartEndQuery}";
+    private string FixedCostsUrl => $"/api/reports/fixed-costs.xlsx?{PeriodStartEndQuery}";
+    private string TocCsvUrl => $"/api/reports/toc.csv?{PeriodStartEndQuery}";
 }

@@ -250,7 +250,10 @@ internal static class DomainMappers
             SupplierId.From(e.SupplierId),
             Money.FromSigned(e.TotalAmount, (Currency)e.Currency),
             e.DueDate,
-            (InvoiceStatus)e.Status);
+            (InvoiceStatus)e.Status,
+            e.MatchedBankTransactionId.HasValue
+                ? BankTransactionId.From(e.MatchedBankTransactionId.Value)
+                : null);
 
     public static InvoiceEntity ToPersistence(Invoice d) => new()
     {
@@ -260,7 +263,8 @@ internal static class DomainMappers
         TotalAmount = d.Total.Amount,
         Currency = (int)d.Total.Currency,
         DueDate = d.DueDate,
-        Status = (int)d.Status
+        Status = (int)d.Status,
+        MatchedBankTransactionId = d.MatchedBankTransactionId?.Value
     };
 
     public static void Apply(Invoice d, InvoiceEntity e)
@@ -270,6 +274,7 @@ internal static class DomainMappers
         e.Currency = (int)d.Total.Currency;
         e.DueDate = d.DueDate;
         e.Status = (int)d.Status;
+        e.MatchedBankTransactionId = d.MatchedBankTransactionId?.Value;
     }
 
     public static Document ToDomain(DocumentEntity e) =>
@@ -282,7 +287,8 @@ internal static class DomainMappers
             e.SourceEmailId,
             e.FileName,
             ConfidenceScore.Rehydrate(e.Confidence),
-            e.ReceivedAt);
+            e.ReceivedAt,
+            e.ExtractionJson);
 
     public static DocumentEntity ToPersistence(Document d) => new()
     {
@@ -294,7 +300,8 @@ internal static class DomainMappers
         SourceEmailId = d.SourceEmailId,
         FileName = d.FileName,
         Confidence = d.Confidence.Value,
-        ReceivedAt = d.ReceivedAt
+        ReceivedAt = d.ReceivedAt,
+        ExtractionJson = d.ExtractionJson
     };
 
     public static void Apply(Document d, DocumentEntity e)
@@ -303,6 +310,7 @@ internal static class DomainMappers
         e.Type = (int)d.Type;
         e.Status = (int)d.Status;
         e.Confidence = d.Confidence.Value;
+        e.ExtractionJson = d.ExtractionJson;
     }
 
     public static AiInsight ToDomain(AiInsightEntity e) =>

@@ -47,7 +47,8 @@ public sealed class AccessAuditLog
         string target,
         string reason,
         Permission? permission = null,
-        string? policyVersionId = null)
+        string? policyVersionId = null,
+        DateTimeOffset? occurredAt = null)
     {
         return new AccessAuditLog(
             AccessAuditLogId.New(),
@@ -58,7 +59,7 @@ public sealed class AccessAuditLog
             permission,
             policyVersionId,
             reason.Trim(),
-            DateTimeOffset.UtcNow);
+            occurredAt ?? DateTimeOffset.UtcNow);
     }
 
     internal static AccessAuditLog Rehydrate(

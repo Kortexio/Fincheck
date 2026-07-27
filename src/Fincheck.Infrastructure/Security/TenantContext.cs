@@ -9,17 +9,20 @@ namespace Fincheck.Infrastructure.Security;
 public sealed class TenantContext : ITenantContext
 {
     public TenantId TenantId { get; private set; }
+    public string? SchemaName { get; private set; }
     public bool HasTenant { get; private set; }
 
-    public void SetTenant(TenantId tenantId)
+    public void SetTenant(TenantId tenantId, string? schemaName = null)
     {
         TenantId = tenantId;
+        SchemaName = string.IsNullOrWhiteSpace(schemaName) ? null : schemaName.Trim();
         HasTenant = true;
     }
 
     public void Clear()
     {
         TenantId = default;
+        SchemaName = null;
         HasTenant = false;
     }
 }

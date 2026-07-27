@@ -16,17 +16,20 @@ public sealed class BlazorTenantInitializer
     private readonly AuthenticationStateProvider _authStateProvider;
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly IMembershipRepository _memberships;
+    private readonly ITenantRepository _tenants;
     private readonly TenantContext _tenantContext;
 
     public BlazorTenantInitializer(
         AuthenticationStateProvider authStateProvider,
         UserManager<ApplicationUser> userManager,
         IMembershipRepository memberships,
+        ITenantRepository tenants,
         TenantContext tenantContext)
     {
         _authStateProvider = authStateProvider;
         _userManager = userManager;
         _memberships = memberships;
+        _tenants = tenants;
         _tenantContext = tenantContext;
     }
 
@@ -44,17 +47,23 @@ public sealed class BlazorTenantInitializer
             return;
 
         var externalId = new ExternalUserId(user.Id);
+        TenantId? resolved = null;
 
         if (user.DefaultTenantId is Guid defaultTenantId)
+            resolved = TenantId.From(defaultTenantId);
+        else
         {
-            _tenantContext.SetTenant(TenantId.From(defaultTenantId));
-            return;
+            var active = (await _memberships.ListByExternalUserAsync(externalId, ct))
+                .FirstOrDefault(m => m.Status == MembershipStatus.Active);
+
+            if (active is not null)
+                resolved = active.TenantId;
         }
 
-        var active = (await _memberships.ListByExternalUserAsync(externalId, ct))
-            .FirstOrDefault(m => m.Status == MembershipStatus.Active);
-
-        if (active is not null)
-            _tenantContext.SetTenant(active.TenantId);
+        if (resolved is { } tenantId)
+        {
+            var tenant = await _tenants.GetByIdAsync(tenantId, ct);
+            _tenantContext.SetTenant(tenantId, tenant?.SchemaName);
+        }
     }
 }

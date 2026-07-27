@@ -15,7 +15,8 @@ public sealed class Document : Entity
         string? sourceEmailId,
         string fileName,
         ConfidenceScore confidence,
-        DateTimeOffset receivedAt)
+        DateTimeOffset receivedAt,
+        string? extractionJson = null)
     {
         Id = id;
         TenantId = tenantId;
@@ -26,6 +27,7 @@ public sealed class Document : Entity
         FileName = fileName;
         Confidence = confidence;
         ReceivedAt = receivedAt;
+        ExtractionJson = extractionJson;
     }
 
     public DocumentId Id { get; }
@@ -37,6 +39,7 @@ public sealed class Document : Entity
     public string FileName { get; }
     public ConfidenceScore Confidence { get; private set; }
     public DateTimeOffset ReceivedAt { get; }
+    public string? ExtractionJson { get; private set; }
 
     public static Document Create(
         TenantId tenantId,
@@ -67,6 +70,9 @@ public sealed class Document : Entity
         Status = DocumentStatus.Extracted;
     }
 
+    public void SetExtractionJson(string? json) =>
+        ExtractionJson = string.IsNullOrWhiteSpace(json) ? null : json;
+
     public void MarkNeedsReview() => Status = DocumentStatus.NeedsReview;
 
     public void LinkToInvoice(InvoiceId invoiceId)
@@ -88,6 +94,7 @@ public sealed class Document : Entity
         string? sourceEmailId,
         string fileName,
         ConfidenceScore confidence,
-        DateTimeOffset receivedAt) =>
-        new(id, tenantId, invoiceId, type, status, sourceEmailId, fileName, confidence, receivedAt);
+        DateTimeOffset receivedAt,
+        string? extractionJson = null) =>
+        new(id, tenantId, invoiceId, type, status, sourceEmailId, fileName, confidence, receivedAt, extractionJson);
 }

@@ -9,9 +9,12 @@
 
 <div class="d-flex justify-content-between align-items-center mb-3">
     <h3 class="mb-0">Contas Bancárias</h3>
-    <button class="btn btn-primary" @onclick="ConnectBank" disabled="@_busy">
-        <i class="bi bi-plus-lg me-1"></i>Ligar banco
-    </button>
+    <div class="d-flex gap-2">
+        <a class="btn btn-outline-secondary" href="/banking/consents">Consentimentos</a>
+        <button class="btn btn-primary" @onclick="ConnectBank" disabled="@_busy">
+            <i class="bi bi-plus-lg me-1"></i>Ligar banco
+        </button>
+    </div>
 </div>
 
 <ResultAlert ErrorMessage="@_error" SuccessMessage="@_success" />

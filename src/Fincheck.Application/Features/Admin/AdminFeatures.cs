@@ -1,4 +1,5 @@
 using Fincheck.Application.Abstractions;
+using Fincheck.Application.Abstractions.Ports;
 using Fincheck.Application.Abstractions.Repositories;
 using Fincheck.Application.Authorization;
 using Fincheck.Application.Common;
@@ -15,10 +16,12 @@ public sealed record ListTenantsQuery : IRequest<Result<IReadOnlyList<TenantDto>
 public sealed class ListTenantsQueryHandler : IRequestHandler<ListTenantsQuery, Result<IReadOnlyList<TenantDto>>>
 {
     private readonly ITenantRepository _tenants;
+    private readonly IIngestionMailbox _ingestionMailbox;
 
-    public ListTenantsQueryHandler(ITenantRepository tenants)
+    public ListTenantsQueryHandler(ITenantRepository tenants, IIngestionMailbox ingestionMailbox)
     {
         _tenants = tenants;
+        _ingestionMailbox = ingestionMailbox;
     }
 
     public async Task<Result<IReadOnlyList<TenantDto>>> Handle(ListTenantsQuery request, CancellationToken cancellationToken)
@@ -30,7 +33,8 @@ public sealed class ListTenantsQueryHandler : IRequestHandler<ListTenantsQuery, 
             t.SchemaName,
             t.Plan,
             t.Status.ToString(),
-            t.CreatedAt)).ToList();
+            t.CreatedAt,
+            _ingestionMailbox.FormatAddress(t.SchemaName))).ToList();
 
         return Result.Success<IReadOnlyList<TenantDto>>(dtos);
     }

@@ -66,6 +66,13 @@ public sealed class Tenant : AggregateRoot
 
     public void Cancel() => Status = TenantStatus.Cancelled;
 
+    /// <summary>RGPD anonymization — redacts company name and suspends the tenant.</summary>
+    public void Anonymize()
+    {
+        Name = "REDACTED";
+        Status = TenantStatus.Suspended;
+    }
+
     internal static Tenant Rehydrate(
         TenantId id,
         string name,

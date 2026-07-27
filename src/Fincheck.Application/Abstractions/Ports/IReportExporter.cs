@@ -22,4 +22,23 @@ public interface IReportExporter
         DateOnly periodStart,
         DateOnly periodEnd,
         CancellationToken ct = default);
+
+    Task<ReportFile> ExportFixedCostsAsync(
+        TenantId tenantId,
+        DateOnly periodStart,
+        DateOnly periodEnd,
+        CancellationToken ct = default);
+
+    Task<ReportFile> ExportAccountantTocCsvAsync(
+        TenantId tenantId,
+        DateOnly periodStart,
+        DateOnly periodEnd,
+        CancellationToken ct = default);
+
+    /// <param name="format">"pdf" or "xlsx".</param>
+    Task<ReportFile> ExportForecastAsync(
+        TenantId tenantId,
+        string format,
+        int horizonMonths = 3,
+        CancellationToken ct = default);
 }

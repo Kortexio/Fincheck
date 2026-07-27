@@ -1,0 +1,103 @@
+@page "/banking/import"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using Fincheck.Application.Features.Banking
+@inject IMediator Mediator
+
+<PageTitle>Importar CSV</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h3 class="mb-0">Importar transações CSV</h3>
+    <a class="btn btn-outline-secondary" href="/banking/transactions">Ver transações</a>
+</div>
+
+<ResultAlert ErrorMessage="@_error" SuccessMessage="@_success" />
+
+<div class="card">
+    <div class="card-header">
+        <h3 class="card-title">CSV (Date, Description, Amount)</h3>
+    </div>
+    <div class="card-body">
+        <p class="text-muted">
+            Cabeçalhos flexíveis (Date/Data, Description/Descrição, Amount/Valor). A conta selecionada
+            (ou a primeira disponível) recebe as linhas importadas.
+        </p>
+
+        <div class="mb-3">
+            <label class="form-label">Conta</label>
+            <select class="form-select" @bind="_accountId">
+                <option value="">Primeira conta disponível</option>
+                @if (_accounts is not null)
+                {
+                    @foreach (var a in _accounts)
+                    {
+                        <option value="@a.Id">@a.BankName — @a.Iban (@a.Currency)</option>
+                    }
+                }
+            </select>
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label">Ficheiro CSV</label>
+            <InputFile class="form-control" OnChange="OnFileSelected" accept=".csv,text/csv,text/plain" />
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label">Ou cole o conteúdo</label>
+            <textarea class="form-control font-monospace" rows="12" @bind="_csv" placeholder="Date,Description,Amount&#10;2026-01-15,Continente,-45.20&#10;2026-01-16,Salário,2500.00"></textarea>
+        </div>
+
+        <button class="btn btn-primary" @onclick="ImportAsync" disabled="@_busy">
+            <i class="bi bi-upload me-1"></i>Importar
+        </button>
+    </div>
+</div>
+
+@code {
+    private bool _busy;
+    private string? _error;
+    private string? _success;
+    private string _csv = string.Empty;
+    private string _accountId = string.Empty;
+    private IReadOnlyList<BankAccountDto>? _accounts;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var result = await Mediator.Send(new ListBankAccountsQuery());
+        if (result.IsSuccess)
+            _accounts = result.Value;
+        else
+            _error = result.Error.ToString();
+    }
+
+    private async Task OnFileSelected(InputFileChangeEventArgs e)
+    {
+        _error = null;
+        try
+        {
+            await using var stream = e.File.OpenReadStream(maxAllowedSize: 2 * 1024 * 1024);
+            using var reader = new StreamReader(stream);
+            _csv = await reader.ReadToEndAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = $"Falha ao ler ficheiro: {ex.Message}";
+        }
+    }
+
+    private async Task ImportAsync()
+    {
+        _busy = true;
+        _error = null;
+        _success = null;
+
+        Guid? accountId = Guid.TryParse(_accountId, out var id) ? id : null;
+        var result = await Mediator.Send(new ImportBankTransactionsCsvCommand(accountId, _csv));
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+            _success = $"{result.Value} transação(ões) importada(s).";
+
+        _busy = false;
+    }
+}

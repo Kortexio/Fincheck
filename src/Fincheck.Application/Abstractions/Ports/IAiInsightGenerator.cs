@@ -19,4 +19,25 @@ public interface IAiInsightGenerator
         TenantId tenantId,
         int horizonDays,
         CancellationToken ct = default);
+
+    Task<IReadOnlyList<RecurringPaymentDetection>> DetectRecurringPaymentsAsync(
+        TenantId tenantId,
+        CancellationToken ct = default);
+
+    Task<IReadOnlyList<ActionRecommendation>> GenerateRecommendationsAsync(
+        TenantId tenantId,
+        CancellationToken ct = default);
+
+    Task<InsolvencyRiskResult> AssessInsolvencyRiskAsync(
+        TenantId tenantId,
+        CancellationToken ct = default);
+
+    Task<PeriodComparisonResult> ComparePeriodsAsync(
+        TenantId tenantId,
+        bool yearOverYear,
+        CancellationToken ct = default);
+
+    Task<SeasonalityResult> DetectSeasonalityAsync(
+        TenantId tenantId,
+        CancellationToken ct = default);
 }

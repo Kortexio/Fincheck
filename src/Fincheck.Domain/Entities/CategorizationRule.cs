@@ -63,6 +63,17 @@ public sealed class CategorizationRule : Entity
         Priority = priority;
     }
 
+    /// <summary>
+    /// Case-insensitive substring match of <see cref="MatchPattern"/> against a transaction description.
+    /// </summary>
+    public bool Matches(string description)
+    {
+        if (string.IsNullOrWhiteSpace(MatchPattern) || string.IsNullOrWhiteSpace(description))
+            return false;
+
+        return description.Contains(MatchPattern, StringComparison.OrdinalIgnoreCase);
+    }
+
     internal static CategorizationRule Rehydrate(
         CategorizationRuleId id,
         TenantId tenantId,

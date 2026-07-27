@@ -26,14 +26,22 @@
                     <InputSelect class="form-select" @bind-Value="_ruleType">
                         @foreach (var t in Enum.GetValues<AlertRuleType>())
                         {
-                            <option value="@t">@t</option>
+                            <option value="@t">@DisplayType(t)</option>
                         }
                     </InputSelect>
                 </div>
-                <div class="mb-3">
-                    <label class="form-label">Limite</label>
-                    <InputNumber class="form-control" @bind-Value="_threshold" />
-                </div>
+                @if (NeedsThreshold(_ruleType))
+                {
+                    <div class="mb-3">
+                        <label class="form-label">Limite (€)</label>
+                        <InputNumber class="form-control" @bind-Value="_threshold" />
+                        <div class="form-text">
+                            @(_ruleType == AlertRuleType.ExpenseAboveThreshold
+                                ? "Alerta se uma despesa ou o total diário ultrapassar este valor."
+                                : "Limite numérico da regra.")
+                        </div>
+                    </div>
+                }
                 <button class="btn btn-primary" @onclick="SaveRule" disabled="@_busy">Guardar regra</button>
             </div>
         </div>
@@ -126,5 +134,20 @@
         AlertSeverity.Critical => "text-bg-danger",
         AlertSeverity.Warning => "text-bg-warning",
         _ => "text-bg-info"
+    };
+
+    private static bool NeedsThreshold(AlertRuleType type) =>
+        type is AlertRuleType.BalanceBelow or AlertRuleType.ExpenseAboveThreshold;
+
+    private static string DisplayType(AlertRuleType type) => type switch
+    {
+        AlertRuleType.BalanceBelow => "Saldo abaixo do limite",
+        AlertRuleType.Anomaly => "Anomalia",
+        AlertRuleType.NegativeForecast => "Forecast negativo",
+        AlertRuleType.InvoiceDueSoon => "Fatura a vencer",
+        AlertRuleType.InvoiceOverdue => "Fatura em atraso",
+        AlertRuleType.ExpenseAboveThreshold => "Despesa acima do limite",
+        AlertRuleType.CustomerPaymentOverdue => "Pagamento de cliente em falta",
+        _ => type.ToString()
     };
 }

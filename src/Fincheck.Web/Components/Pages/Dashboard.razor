@@ -24,6 +24,14 @@ else if (_summary is not null)
                 <div class="inner">
                     <h3>@_summary.TotalBalance.ToString("N2")</h3>
                     <p>Saldo total (@_summary.Currency)</p>
+                    @if (_summary.HasMixedCurrencies && _summary.ConvertedTotalEur is decimal eur)
+                    {
+                        <p class="mb-0 small opacity-75">Consol. EUR @eur.ToString("N2")</p>
+                    }
+                    else if (_summary.ConvertedTotalEur is decimal eurOnly && _summary.Currency != "EUR")
+                    {
+                        <p class="mb-0 small opacity-75">≈ @eurOnly.ToString("N2") EUR</p>
+                    }
                 </div>
                 <div class="icon"><i class="bi bi-wallet2"></i></div>
             </div>

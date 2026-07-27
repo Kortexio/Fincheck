@@ -17,19 +17,22 @@ public sealed class BlazorTenantResolver : ITenantResolver
     private readonly AuthenticationStateProvider _authStateProvider;
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly IMembershipRepository _memberships;
+    private readonly ITenantRepository _tenants;
 
     public BlazorTenantResolver(
         TenantContext tenantContext,
         IHttpContextAccessor httpContextAccessor,
         AuthenticationStateProvider authStateProvider,
         UserManager<ApplicationUser> userManager,
-        IMembershipRepository memberships)
+        IMembershipRepository memberships,
+        ITenantRepository tenants)
     {
         _tenantContext = tenantContext;
         _httpContextAccessor = httpContextAccessor;
         _authStateProvider = authStateProvider;
         _userManager = userManager;
         _memberships = memberships;
+        _tenants = tenants;
     }
 
     public async Task EnsureTenantAsync(CancellationToken cancellationToken = default)
@@ -54,17 +57,23 @@ public sealed class BlazorTenantResolver : ITenantResolver
             return;
 
         var externalId = new ExternalUserId(user.Id);
+        TenantId? resolved = null;
 
         if (user.DefaultTenantId is Guid defaultTenantId)
+            resolved = TenantId.From(defaultTenantId);
+        else
         {
-            _tenantContext.SetTenant(TenantId.From(defaultTenantId));
-            return;
+            var active = (await _memberships.ListByExternalUserAsync(externalId, cancellationToken))
+                .FirstOrDefault(m => m.Status == MembershipStatus.Active);
+
+            if (active is not null)
+                resolved = active.TenantId;
         }
 
-        var active = (await _memberships.ListByExternalUserAsync(externalId, cancellationToken))
-            .FirstOrDefault(m => m.Status == MembershipStatus.Active);
-
-        if (active is not null)
-            _tenantContext.SetTenant(active.TenantId);
+        if (resolved is { } tenantId)
+        {
+            var tenant = await _tenants.GetByIdAsync(tenantId, cancellationToken);
+            _tenantContext.SetTenant(tenantId, tenant?.SchemaName);
+        }
     }
 }

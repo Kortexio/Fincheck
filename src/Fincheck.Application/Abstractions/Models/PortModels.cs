@@ -8,12 +8,19 @@ public sealed record IncomingEmail(
     string Subject,
     string From,
     DateTimeOffset ReceivedAt,
-    IReadOnlyList<EmailAttachment> Attachments);
+    IReadOnlyList<EmailAttachment> Attachments,
+    string? To = null);
 
 public sealed record EmailAttachment(
     string FileName,
     string ContentType,
     byte[] Content);
+
+public sealed record ExtractedLineItem(
+    string Description,
+    decimal Qty,
+    decimal UnitPrice,
+    decimal VatRate);
 
 public sealed record ExtractedInvoice(
     string SupplierName,
@@ -23,7 +30,8 @@ public sealed record ExtractedInvoice(
     DateOnly DueDate,
     DateOnly? IssueDate,
     string? InvoiceNumber,
-    decimal Confidence);
+    decimal Confidence,
+    IReadOnlyList<ExtractedLineItem>? LineItems = null);
 
 public sealed record NormalizedInvoice(
     string SupplierName,
@@ -32,7 +40,8 @@ public sealed record NormalizedInvoice(
     DateOnly DueDate,
     DateOnly? IssueDate,
     string? InvoiceNumber,
-    ConfidenceScore Confidence);
+    ConfidenceScore Confidence,
+    IReadOnlyList<ExtractedLineItem>? LineItems = null);
 
 public sealed record FinancialBriefing(
     string Title,
@@ -62,7 +71,55 @@ public sealed record CashFlowForecastResult(
     decimal ProjectedBalance,
     Currency Currency,
     decimal Confidence,
-    string Narrative);
+    string Narrative,
+    decimal LowBound = 0,
+    decimal HighBound = 0);
+
+public sealed record ActionRecommendation(
+    string Title,
+    string Rationale,
+    string Priority);
+
+public sealed record InsolvencyRiskResult(
+    int Score,
+    string Level,
+    string Summary,
+    IReadOnlyList<string> Drivers);
+
+public sealed record PeriodComparisonResult(
+    string Title,
+    string Summary,
+    decimal CurrentNet,
+    decimal PreviousNet,
+    decimal ChangePercent,
+    Currency Currency,
+    IReadOnlyList<string> Highlights);
+
+public sealed record SeasonalityResult(
+    string Title,
+    string Summary,
+    IReadOnlyList<MonthlyOutflowAverage> MonthlyAverages,
+    IReadOnlyList<int> PeakMonths);
+
+public sealed record MonthlyOutflowAverage(
+    int Year,
+    int Month,
+    decimal AverageDailyOutflow,
+    decimal TotalOutflow,
+    Currency Currency);
+
+public sealed record ReconciliationSuggestion(
+    InvoiceId InvoiceId,
+    BankTransactionId TransactionId,
+    decimal Score,
+    string Reason);
+
+public sealed record RecurringPaymentDetection(
+    string DescriptionPattern,
+    decimal AverageAmount,
+    Currency Currency,
+    string Frequency,
+    int OccurrenceCount);
 
 public sealed record CategorySuggestion(
     CategoryId? CategoryId,
@@ -102,7 +159,8 @@ public sealed record BankConnectionSession(
 public sealed record BankSyncResult(
     BankConnectionId ConnectionId,
     IReadOnlyList<SyncedAccount> Accounts,
-    IReadOnlyList<SyncedTransaction> Transactions);
+    IReadOnlyList<SyncedTransaction> Transactions,
+    string? ExternalSessionId = null);
 
 public sealed record ReportFile(
     string FileName,

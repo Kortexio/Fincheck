@@ -45,21 +45,25 @@ public sealed class FincheckDbContext : IdentityDbContext<ApplicationUser>
         builder.ApplyConfigurationsFromAssembly(typeof(FincheckDbContext).Assembly);
 
         // SQLite cannot ORDER BY / compare DateTimeOffset natively — store as UTC ticks (long).
-        var dtoToLong = new ValueConverter<DateTimeOffset, long>(
-            v => v.UtcTicks,
-            v => new DateTimeOffset(v, TimeSpan.Zero));
-        var dtoNullToLong = new ValueConverter<DateTimeOffset?, long?>(
-            v => v.HasValue ? v.Value.UtcTicks : null,
-            v => v.HasValue ? new DateTimeOffset(v.Value, TimeSpan.Zero) : null);
-
-        foreach (var entityType in builder.Model.GetEntityTypes())
+        // PostgreSQL keeps native timestamptz (as in EF migrations).
+        if (Database.IsSqlite())
         {
-            foreach (var property in entityType.ClrType.GetProperties())
+            var dtoToLong = new ValueConverter<DateTimeOffset, long>(
+                v => v.UtcTicks,
+                v => new DateTimeOffset(v, TimeSpan.Zero));
+            var dtoNullToLong = new ValueConverter<DateTimeOffset?, long?>(
+                v => v.HasValue ? v.Value.UtcTicks : null,
+                v => v.HasValue ? new DateTimeOffset(v.Value, TimeSpan.Zero) : null);
+
+            foreach (var entityType in builder.Model.GetEntityTypes())
             {
-                if (property.PropertyType == typeof(DateTimeOffset))
-                    builder.Entity(entityType.ClrType).Property(property.Name).HasConversion(dtoToLong);
-                else if (property.PropertyType == typeof(DateTimeOffset?))
-                    builder.Entity(entityType.ClrType).Property(property.Name).HasConversion(dtoNullToLong);
+                foreach (var property in entityType.ClrType.GetProperties())
+                {
+                    if (property.PropertyType == typeof(DateTimeOffset))
+                        builder.Entity(entityType.ClrType).Property(property.Name).HasConversion(dtoToLong);
+                    else if (property.PropertyType == typeof(DateTimeOffset?))
+                        builder.Entity(entityType.ClrType).Property(property.Name).HasConversion(dtoNullToLong);
+                }
             }
         }
     }

@@ -135,6 +135,7 @@ internal sealed class DocumentConfiguration : IEntityTypeConfiguration<DocumentE
         b.Property(x => x.FileName).HasMaxLength(260).IsRequired();
         b.Property(x => x.SourceEmailId).HasMaxLength(200);
         b.Property(x => x.Confidence).HasPrecision(5, 2);
+        b.Property(x => x.ExtractionJson).HasColumnType("text");
         b.HasIndex(x => new { x.TenantId, x.Status });
     }
 }

@@ -30,12 +30,22 @@ builder.Services.AddAuthentication(options =>
 builder.Services.AddAuthorization();
 builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 
-// Pin SQLite to ContentRoot/Data/app.db (absolute) to avoid multiple relative DBs.
-var dataDir = Path.Combine(builder.Environment.ContentRootPath, "Data");
-Directory.CreateDirectory(dataDir);
-var dbPath = Path.Combine(dataDir, "app.db");
-builder.Configuration["ConnectionStrings:DefaultConnection"] = $"Data Source={dbPath};Cache=Shared";
 builder.Configuration["ContentRoot"] = builder.Environment.ContentRootPath;
+
+// Only pin an absolute SQLite path when SQLite is actually in use.
+var configuredCs = builder.Configuration.GetConnectionString("DefaultConnection") ?? string.Empty;
+var useSqlite = builder.Configuration.GetValue("Database:UseSqlite", false)
+                || configuredCs.Contains("Data Source=", StringComparison.OrdinalIgnoreCase)
+                || configuredCs.Contains("DataSource=", StringComparison.OrdinalIgnoreCase)
+                || configuredCs.Contains("Filename=", StringComparison.OrdinalIgnoreCase);
+
+if (useSqlite)
+{
+    var dataDir = Path.Combine(builder.Environment.ContentRootPath, "Data");
+    Directory.CreateDirectory(dataDir);
+    var dbPath = Path.Combine(dataDir, "app.db");
+    builder.Configuration["ConnectionStrings:DefaultConnection"] = $"Data Source={dbPath};Cache=Shared";
+}
 
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
@@ -49,7 +59,7 @@ builder.Services.AddIdentityCore<ApplicationUser>(options =>
     .AddSignInManager()
     .AddDefaultTokenProviders();
 
-builder.Services.AddSingleton<IEmailSender<ApplicationUser>, IdentityNoOpEmailSender>();
+builder.Services.AddScoped<IEmailSender<ApplicationUser>, IdentityEmailSenderBridge>();
 builder.Services.AddScoped<Fincheck.Web.Tenancy.BlazorTenantInitializer>();
 builder.Services.AddScoped<Fincheck.Application.Abstractions.ITenantResolver, Fincheck.Web.Tenancy.BlazorTenantResolver>();
 

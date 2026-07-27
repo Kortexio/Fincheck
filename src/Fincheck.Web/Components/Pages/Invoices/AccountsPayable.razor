@@ -2,13 +2,19 @@
 @attribute [Authorize]
 @rendermode InteractiveServer
 @using Fincheck.Application.Features.Invoices
+@using Fincheck.Domain.Enums
 @inject IMediator Mediator
 
 <PageTitle>Contas a Pagar</PageTitle>
 
-<h3 class="mb-3">Contas a Pagar</h3>
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h3 class="mb-0">Contas a Pagar</h3>
+    <button class="btn btn-outline-primary" @onclick="LoadSuggestions" disabled="@_busy">
+        Sugerir reconciliações
+    </button>
+</div>
 
-<ResultAlert ErrorMessage="@_error" />
+<ResultAlert ErrorMessage="@_error" SuccessMessage="@_success" />
 
 @if (_loading)
 {
@@ -16,7 +22,7 @@
 }
 else
 {
-    <div class="card">
+    <div class="card mb-3">
         <div class="card-header">
             <h3 class="card-title">Faturas aprovadas por pagar</h3>
         </div>
@@ -30,18 +36,29 @@ else
                 <table class="table table-striped mb-0">
                     <thead>
                         <tr>
+                            <th>Fornecedor</th>
                             <th>Vencimento</th>
                             <th class="text-end">Total</th>
                             <th>Estado</th>
+                            <th>Match</th>
                         </tr>
                     </thead>
                     <tbody>
                         @foreach (var inv in _items)
                         {
-                            <tr>
+                            var isOverdue = inv.Status == InvoiceStatus.Overdue;
+                            <tr class="@(isOverdue ? "table-danger" : null)">
+                                <td>@(inv.SupplierName ?? inv.SupplierId.ToString()[..8] + "…")</td>
                                 <td>@inv.DueDate.ToString("d")</td>
                                 <td class="text-end">@inv.Total.ToString("N2") @inv.Currency</td>
-                                <td><span class="badge text-bg-info">@inv.Status</span></td>
+                                <td>
+                                    <span class="badge @(isOverdue ? "text-bg-danger" : "text-bg-info")">
+                                        @inv.Status
+                                    </span>
+                                </td>
+                                <td>
+                                    @(inv.MatchedBankTransactionId is null ? "—" : inv.MatchedBankTransactionId.Value.ToString()[..8] + "…")
+                                </td>
                             </tr>
                         }
                     </tbody>
@@ -49,20 +66,99 @@ else
             }
         </div>
     </div>
+
+    @if (_suggestions is not null)
+    {
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">Sugestões fatura ↔ banco</h3>
+            </div>
+            <div class="card-body p-0">
+                @if (_suggestions.Count == 0)
+                {
+                    <EmptyState Message="Sem matches por valor/data." Icon="bi-link-45deg" />
+                }
+                else
+                {
+                    <table class="table table-sm mb-0">
+                        <thead>
+                            <tr>
+                                <th>Fatura</th>
+                                <th>Transação</th>
+                                <th>Score</th>
+                                <th>Motivo</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var s in _suggestions)
+                            {
+                                <tr>
+                                    <td>@s.InvoiceLabel</td>
+                                    <td>@s.TransactionLabel</td>
+                                    <td>@s.Score.ToString("N0")%</td>
+                                    <td>@s.Reason</td>
+                                    <td class="text-end">
+                                        <button class="btn btn-sm btn-success" @onclick="() => Confirm(s)" disabled="@_busy">
+                                            Confirmar
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </div>
+        </div>
+    }
 }
 
 @code {
     private bool _loading = true;
+    private bool _busy;
     private string? _error;
+    private string? _success;
     private IReadOnlyList<InvoiceDto>? _items;
+    private IReadOnlyList<ReconciliationSuggestionDto>? _suggestions;
 
-    protected override async Task OnInitializedAsync()
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
     {
+        _loading = true;
         var result = await Mediator.Send(new GetAccountsPayableQuery());
         if (result.IsFailure)
             _error = result.Error.ToString();
         else
             _items = result.Value;
         _loading = false;
+    }
+
+    private async Task LoadSuggestions()
+    {
+        _busy = true;
+        _error = null;
+        var result = await Mediator.Send(new SuggestInvoiceReconciliationsQuery());
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+            _suggestions = result.Value;
+        _busy = false;
+    }
+
+    private async Task Confirm(ReconciliationSuggestionDto s)
+    {
+        _busy = true;
+        _error = null;
+        var result = await Mediator.Send(new ConfirmInvoiceReconciliationCommand(s.InvoiceId, s.TransactionId));
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+        {
+            _success = "Reconciliação confirmada.";
+            await LoadAsync();
+            await LoadSuggestions();
+        }
+        _busy = false;
     }
 }

@@ -1,4 +1,6 @@
 using Fincheck.Application.Abstractions;
+using Fincheck.Application.Abstractions.Models;
+using Fincheck.Application.Abstractions.Ports;
 using Fincheck.Application.Abstractions.Repositories;
 using Fincheck.Application.Authorization;
 using Fincheck.Application.Common;
@@ -152,8 +154,12 @@ public sealed class EvaluateAlertRulesCommandHandler : IRequestHandler<EvaluateA
     private readonly IAlertRuleRepository _rules;
     private readonly IAlertRepository _alerts;
     private readonly IBankAccountRepository _accounts;
+    private readonly IBankTransactionRepository _transactions;
     private readonly ICashFlowForecastRepository _forecasts;
     private readonly IInvoiceRepository _invoices;
+    private readonly IMembershipRepository _memberships;
+    private readonly IRoleRepository _roles;
+    private readonly IEmailSender _emailSender;
     private readonly ITenantContext _tenantContext;
     private readonly IClock _clock;
     private readonly IUnitOfWork _uow;
@@ -162,8 +168,12 @@ public sealed class EvaluateAlertRulesCommandHandler : IRequestHandler<EvaluateA
         IAlertRuleRepository rules,
         IAlertRepository alerts,
         IBankAccountRepository accounts,
+        IBankTransactionRepository transactions,
         ICashFlowForecastRepository forecasts,
         IInvoiceRepository invoices,
+        IMembershipRepository memberships,
+        IRoleRepository roles,
+        IEmailSender emailSender,
         ITenantContext tenantContext,
         IClock clock,
         IUnitOfWork uow)
@@ -171,8 +181,12 @@ public sealed class EvaluateAlertRulesCommandHandler : IRequestHandler<EvaluateA
         _rules = rules;
         _alerts = alerts;
         _accounts = accounts;
+        _transactions = transactions;
         _forecasts = forecasts;
         _invoices = invoices;
+        _memberships = memberships;
+        _roles = roles;
+        _emailSender = emailSender;
         _tenantContext = tenantContext;
         _clock = clock;
         _uow = uow;
@@ -189,6 +203,11 @@ public sealed class EvaluateAlertRulesCommandHandler : IRequestHandler<EvaluateA
         var forecast = await _forecasts.GetLatestAsync(_tenantContext.TenantId, cancellationToken);
         var created = 0;
 
+        // Mark overdue invoices before evaluating overdue rules.
+        var approved = await _invoices.ListAsync(_tenantContext.TenantId, InvoiceStatus.Approved, null, cancellationToken);
+        foreach (var invoice in approved)
+            invoice.MarkOverdueIfNeeded(_clock.Today);
+
         foreach (var rule in rules)
         {
             Alert? alert = rule.Type switch
@@ -203,6 +222,12 @@ public sealed class EvaluateAlertRulesCommandHandler : IRequestHandler<EvaluateA
 
                 AlertRuleType.InvoiceDueSoon => await CreateInvoiceDueAlertAsync(rule, cancellationToken),
 
+                AlertRuleType.InvoiceOverdue => await CreateInvoiceOverdueAlertAsync(rule, cancellationToken),
+
+                AlertRuleType.ExpenseAboveThreshold => await CreateExpenseAboveThresholdAlertAsync(rule, cancellationToken),
+
+                AlertRuleType.CustomerPaymentOverdue => await CreateCustomerPaymentOverdueAlertAsync(rule, cancellationToken),
+
                 _ => null
             };
 
@@ -211,6 +236,8 @@ public sealed class EvaluateAlertRulesCommandHandler : IRequestHandler<EvaluateA
 
             await _alerts.AddAsync(alert, cancellationToken);
             created++;
+
+            await TrySendAlertEmailAsync(alert, cancellationToken);
         }
 
         await _uow.SaveChangesAsync(cancellationToken);
@@ -230,5 +257,113 @@ public sealed class EvaluateAlertRulesCommandHandler : IRequestHandler<EvaluateA
             rule.Name,
             $"{dueSoon.Count} invoice(s) due within 7 days.",
             rule.Id);
+    }
+
+    private async Task<Alert?> CreateInvoiceOverdueAlertAsync(AlertRule rule, CancellationToken ct)
+    {
+        var overdue = await _invoices.ListAsync(_tenantContext.TenantId, InvoiceStatus.Overdue, null, ct);
+        if (overdue.Count == 0)
+            return null;
+
+        return Alert.Create(
+            _tenantContext.TenantId,
+            AlertSeverity.Warning,
+            rule.Name,
+            $"{overdue.Count} invoice(s) overdue.",
+            rule.Id);
+    }
+
+    private async Task<Alert?> CreateExpenseAboveThresholdAlertAsync(AlertRule rule, CancellationToken ct)
+    {
+        if (rule.Threshold is null || rule.Threshold <= 0)
+            return null;
+
+        var today = _clock.Today;
+        var from = today.AddDays(-7);
+        var txs = await _transactions.ListByPeriodAsync(_tenantContext.TenantId, from, today, ct);
+        var expenses = txs.Where(t => t.Amount.Amount < 0).ToList();
+
+        var single = expenses
+            .Where(t => Math.Abs(t.Amount.Amount) >= rule.Threshold.Value)
+            .OrderByDescending(t => Math.Abs(t.Amount.Amount))
+            .FirstOrDefault();
+
+        if (single is not null)
+        {
+            return Alert.Create(
+                _tenantContext.TenantId,
+                AlertSeverity.Warning,
+                rule.Name,
+                $"Expense of {Math.Abs(single.Amount.Amount):0.00} on '{single.Description}' exceeds threshold {rule.Threshold:0.00}.",
+                rule.Id);
+        }
+
+        var dailySum = expenses
+            .GroupBy(t => DateOnly.FromDateTime(t.BookedAt.UtcDateTime))
+            .Select(g => new { Day = g.Key, Total = g.Sum(x => Math.Abs(x.Amount.Amount)) })
+            .Where(x => x.Total >= rule.Threshold.Value)
+            .OrderByDescending(x => x.Total)
+            .FirstOrDefault();
+
+        if (dailySum is null)
+            return null;
+
+        return Alert.Create(
+            _tenantContext.TenantId,
+            AlertSeverity.Warning,
+            rule.Name,
+            $"Daily expenses on {dailySum.Day:yyyy-MM-dd} total {dailySum.Total:0.00}, above threshold {rule.Threshold:0.00}.",
+            rule.Id);
+    }
+
+    private async Task<Alert?> CreateCustomerPaymentOverdueAlertAsync(AlertRule rule, CancellationToken ct)
+    {
+        var today = _clock.Today;
+        var lookbackEnd = today.AddDays(-45);
+        var historyStart = today.AddMonths(-6);
+
+        var recent = await _transactions.ListByPeriodAsync(_tenantContext.TenantId, lookbackEnd, today, ct);
+        var history = await _transactions.ListByPeriodAsync(_tenantContext.TenantId, historyStart, lookbackEnd.AddDays(-1), ct);
+
+        var recentInflows = recent.Where(t => t.Amount.Amount > 0).ToList();
+        if (recentInflows.Count > 0)
+            return null;
+
+        var historicalInflows = history.Where(t => t.Amount.Amount > 0).ToList();
+        if (historicalInflows.Count < 2)
+            return null;
+
+        // Heuristic: historically had roughly monthly income (at least one inflow per ~35 days on average).
+        var spanDays = Math.Max(1, lookbackEnd.DayNumber - historyStart.DayNumber);
+        var expectedMonthly = historicalInflows.Count >= (spanDays / 35.0);
+        if (!expectedMonthly)
+            return null;
+
+        var avg = historicalInflows.Average(t => t.Amount.Amount);
+        return Alert.Create(
+            _tenantContext.TenantId,
+            AlertSeverity.Critical,
+            rule.Name,
+            $"No customer inflows in the last 45 days, while history shows recurring income (~{avg:0.00}/payment).",
+            rule.Id);
+    }
+
+    private async Task TrySendAlertEmailAsync(Alert alert, CancellationToken ct)
+    {
+        // AlertChannel.Email is the notification path when membership email is available.
+        _ = AlertChannel.Email;
+
+        var to = await TenantContactResolver.ResolveOwnerOrAdminEmailAsync(
+            _tenantContext.TenantId, _memberships, _roles, ct);
+        if (string.IsNullOrWhiteSpace(to))
+            return;
+
+        await _emailSender.SendAsync(
+            new EmailMessage(
+                to,
+                $"[Fincheck] {alert.Title}",
+                $"<p><strong>{alert.Title}</strong></p><p>{alert.Message}</p>",
+                $"{alert.Title}\n{alert.Message}"),
+            ct);
     }
 }

@@ -8,7 +8,12 @@
 
 <div class="d-flex justify-content-between align-items-center mb-3">
     <h3 class="mb-0">Faturas / Revisão</h3>
-    <a class="btn btn-outline-secondary" href="/invoices">Todas as faturas</a>
+    <div class="d-flex gap-2">
+        <button class="btn btn-success" @onclick="ApproveSelected" disabled="@(_busy || _selected.Count == 0)">
+            Aprovar selecionadas (@_selected.Count)
+        </button>
+        <a class="btn btn-outline-secondary" href="/invoices">Todas as faturas</a>
+    </div>
 </div>
 
 <ResultAlert ErrorMessage="@_error" SuccessMessage="@_success" />
@@ -30,30 +35,77 @@ else
                 <table class="table table-striped mb-0">
                     <thead>
                         <tr>
+                            <th style="width:2.5rem">
+                                <input type="checkbox" class="form-check-input" checked="@AllSelected"
+                                       @onchange="ToggleSelectAll" />
+                            </th>
                             <th>Fornecedor</th>
+                            <th>Nº fatura</th>
+                            <th>Confiança</th>
                             <th>Vencimento</th>
                             <th class="text-end">Total</th>
-                            <th>Estado</th>
                             <th></th>
                         </tr>
                     </thead>
                     <tbody>
                         @foreach (var inv in _items)
                         {
+                            var edit = _edits.GetValueOrDefault(inv.Id) ?? EditModel.From(inv);
                             <tr>
-                                <td><code>@inv.SupplierId.ToString()[..8]…</code></td>
-                                <td>@inv.DueDate.ToString("d")</td>
-                                <td class="text-end">@inv.Total.ToString("N2") @inv.Currency</td>
-                                <td><span class="badge text-bg-warning">@inv.Status</span></td>
-                                <td class="text-end">
-                                    <button class="btn btn-sm btn-success me-1" @onclick="() => Approve(inv.Id)" disabled="@_busy">
-                                        Aprovar
+                                <td>
+                                    <input type="checkbox" class="form-check-input"
+                                           checked="@_selected.Contains(inv.Id)"
+                                           @onchange="e => ToggleSelect(inv.Id, e.Value)" />
+                                </td>
+                                <td style="min-width:10rem">
+                                    <input class="form-control form-control-sm" @bind="edit.SupplierName" @bind:event="oninput"
+                                           @onchange="_ => _edits[inv.Id] = edit" />
+                                </td>
+                                <td style="min-width:8rem">
+                                    <input class="form-control form-control-sm" @bind="edit.InvoiceNumber" @bind:event="oninput"
+                                           @onchange="_ => _edits[inv.Id] = edit" />
+                                </td>
+                                <td>
+                                    @(inv.Confidence is null ? "—" : $"{inv.Confidence:0}%")
+                                </td>
+                                <td style="min-width:9rem">
+                                    <input type="date" class="form-control form-control-sm"
+                                           value="@edit.DueDate.ToString("yyyy-MM-dd")"
+                                           @onchange="e => { if (DateOnly.TryParse(e.Value?.ToString(), out var d)) { edit.DueDate = d; _edits[inv.Id] = edit; } }" />
+                                </td>
+                                <td class="text-end" style="min-width:7rem">
+                                    <input type="number" step="0.01" class="form-control form-control-sm text-end"
+                                           @bind="edit.Total" @bind:event="oninput"
+                                           @onchange="_ => _edits[inv.Id] = edit" />
+                                </td>
+                                <td class="text-end text-nowrap">
+                                    <button class="btn btn-sm btn-success me-1" @onclick="() => SaveAndApprove(inv.Id)" disabled="@_busy">
+                                        Guardar e aprovar
                                     </button>
                                     <button class="btn btn-sm btn-outline-danger" @onclick="() => Reject(inv.Id)" disabled="@_busy">
                                         Rejeitar
                                     </button>
                                 </td>
                             </tr>
+                            @if (inv.LineItems is { Count: > 0 })
+                            {
+                                <tr>
+                                    <td></td>
+                                    <td colspan="6" class="bg-light small py-2">
+                                        <strong class="me-2">Linhas:</strong>
+                                        <ul class="mb-0 ps-3">
+                                            @foreach (var line in inv.LineItems)
+                                            {
+                                                <li>
+                                                    @line.Description —
+                                                    @line.Qty.ToString("0.##") × @line.UnitPrice.ToString("N2")
+                                                    (IVA @line.VatRate.ToString("0.##")%)
+                                                </li>
+                                            }
+                                        </ul>
+                                    </td>
+                                </tr>
+                            }
                         }
                     </tbody>
                 </table>
@@ -68,6 +120,11 @@ else
     private string? _error;
     private string? _success;
     private IReadOnlyList<InvoiceDto>? _items;
+    private readonly Dictionary<Guid, EditModel> _edits = new();
+    private readonly HashSet<Guid> _selected = new();
+
+    private bool AllSelected =>
+        _items is { Count: > 0 } && _items.All(i => _selected.Contains(i.Id));
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
 
@@ -78,20 +135,67 @@ else
         if (result.IsFailure)
             _error = result.Error.ToString();
         else
+        {
             _items = result.Value;
+            _edits.Clear();
+            _selected.Clear();
+            foreach (var inv in _items)
+                _edits[inv.Id] = EditModel.From(inv);
+        }
         _loading = false;
     }
 
-    private async Task Approve(Guid id)
+    private void ToggleSelect(Guid id, object? value)
     {
+        var on = value is bool b && b;
+        if (on) _selected.Add(id);
+        else _selected.Remove(id);
+    }
+
+    private void ToggleSelectAll(ChangeEventArgs e)
+    {
+        var on = e.Value is bool b && b;
+        _selected.Clear();
+        if (on && _items is not null)
+        {
+            foreach (var inv in _items)
+                _selected.Add(inv.Id);
+        }
+    }
+
+    private async Task ApproveSelected()
+    {
+        if (_selected.Count == 0) return;
         _busy = true;
         _error = null;
-        var result = await Mediator.Send(new ApproveInvoiceCommand(id));
+        var result = await Mediator.Send(new ApproveInvoicesBatchCommand(_selected.ToList()));
         if (result.IsFailure)
             _error = result.Error.ToString();
         else
         {
-            _success = "Fatura aprovada.";
+            _success = $"{result.Value} fatura(s) aprovada(s).";
+            await LoadAsync();
+        }
+        _busy = false;
+    }
+
+    private async Task SaveAndApprove(Guid id)
+    {
+        _busy = true;
+        _error = null;
+        var edit = _edits.GetValueOrDefault(id) ?? EditModel.From(_items!.First(i => i.Id == id));
+        var result = await Mediator.Send(new UpdateInvoiceReviewCommand(
+            id,
+            edit.SupplierName,
+            edit.Total,
+            edit.DueDate,
+            edit.InvoiceNumber,
+            Approve: true));
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+        {
+            _success = "Fatura atualizada e aprovada.";
             await LoadAsync();
         }
         _busy = false;
@@ -110,5 +214,21 @@ else
             await LoadAsync();
         }
         _busy = false;
+    }
+
+    private sealed class EditModel
+    {
+        public string SupplierName { get; set; } = string.Empty;
+        public string? InvoiceNumber { get; set; }
+        public decimal Total { get; set; }
+        public DateOnly DueDate { get; set; }
+
+        public static EditModel From(InvoiceDto inv) => new()
+        {
+            SupplierName = inv.SupplierName ?? string.Empty,
+            InvoiceNumber = inv.InvoiceNumber,
+            Total = inv.Total,
+            DueDate = inv.DueDate
+        };
     }
 }

@@ -58,7 +58,7 @@ public sealed class BankSyncBackgroundService : BackgroundService
             if (tenant.Status != TenantStatus.Active)
                 continue;
 
-            tenantContext.SetTenant(tenant.Id);
+            tenantContext.SetTenant(tenant.Id, tenant.SchemaName);
             var conns = await connections.ListByTenantAsync(tenant.Id, ct);
             foreach (var conn in conns.Where(c => c.Status == BankConnectionStatus.Connected))
             {
@@ -136,6 +136,9 @@ public sealed class WeeklyBriefingBackgroundService : BackgroundService
         var tenants = scope.ServiceProvider.GetRequiredService<ITenantRepository>();
         var ai = scope.ServiceProvider.GetRequiredService<IAiInsightGenerator>();
         var insights = scope.ServiceProvider.GetRequiredService<IAiInsightRepository>();
+        var memberships = scope.ServiceProvider.GetRequiredService<IMembershipRepository>();
+        var roles = scope.ServiceProvider.GetRequiredService<IRoleRepository>();
+        var emailSender = scope.ServiceProvider.GetRequiredService<IEmailSender>();
         var uow = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
         var tenantContext = scope.ServiceProvider.GetRequiredService<TenantContext>();
 
@@ -144,7 +147,7 @@ public sealed class WeeklyBriefingBackgroundService : BackgroundService
             if (tenant.Status != TenantStatus.Active)
                 continue;
 
-            tenantContext.SetTenant(tenant.Id);
+            tenantContext.SetTenant(tenant.Id, tenant.SchemaName);
             var briefing = await ai.GenerateWeeklyBriefingAsync(tenant.Id, ct);
             var body = briefing.Summary;
             if (briefing.Highlights.Count > 0)
@@ -160,6 +163,24 @@ public sealed class WeeklyBriefingBackgroundService : BackgroundService
                     briefing.PeriodEnd),
                 ct);
             await uow.SaveChangesAsync(ct);
+
+            var to = await Fincheck.Application.Common.TenantContactResolver.ResolveOwnerOrAdminEmailAsync(
+                tenant.Id, memberships, roles, ct);
+            if (string.IsNullOrWhiteSpace(to))
+            {
+                _logger.LogInformation(
+                    "Weekly briefing digest skipped for tenant {TenantId}: no admin email.",
+                    tenant.Id.Value);
+                continue;
+            }
+
+            await emailSender.SendAsync(
+                new Application.Abstractions.Models.EmailMessage(
+                    to,
+                    $"[Fincheck] {briefing.Title}",
+                    $"<pre>{System.Net.WebUtility.HtmlEncode(body)}</pre>",
+                    body),
+                ct);
         }
     }
 }
@@ -219,10 +240,13 @@ public sealed class EmailIngestionBackgroundService : BackgroundService
             if (tenant.Status != TenantStatus.Active)
                 continue;
 
-            tenantContext.SetTenant(tenant.Id);
+            tenantContext.SetTenant(tenant.Id, tenant.SchemaName);
 
             foreach (var email in emails)
             {
+                if (!EmailMatchesTenant(email, tenant.SchemaName))
+                    continue;
+
                 if (await logs.ExistsByMessageIdAsync(tenant.Id, email.MessageId, ct))
                     continue;
 
@@ -280,6 +304,25 @@ public sealed class EmailIngestionBackgroundService : BackgroundService
             await uow.SaveChangesAsync(ct);
         }
     }
+
+    private static bool EmailMatchesTenant(Application.Abstractions.Models.IncomingEmail email, string schemaName)
+    {
+        if (string.IsNullOrWhiteSpace(schemaName))
+            return true;
+
+        var slug = schemaName.Trim();
+        if (!string.IsNullOrWhiteSpace(email.To)
+            && email.To.Contains(slug, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        if (email.Subject.Contains(slug, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        // Legacy demo emails without routing hints — accept for all tenants.
+        return string.IsNullOrWhiteSpace(email.To)
+               && !email.Subject.Contains('[')
+               && !email.Subject.Contains("invoices+", StringComparison.OrdinalIgnoreCase);
+    }
 }
 
 public sealed class AlertEvaluationBackgroundService : BackgroundService
@@ -321,8 +364,12 @@ public sealed class AlertEvaluationBackgroundService : BackgroundService
         var rules = scope.ServiceProvider.GetRequiredService<IAlertRuleRepository>();
         var alerts = scope.ServiceProvider.GetRequiredService<IAlertRepository>();
         var accounts = scope.ServiceProvider.GetRequiredService<IBankAccountRepository>();
+        var transactions = scope.ServiceProvider.GetRequiredService<IBankTransactionRepository>();
         var forecasts = scope.ServiceProvider.GetRequiredService<ICashFlowForecastRepository>();
         var invoices = scope.ServiceProvider.GetRequiredService<IInvoiceRepository>();
+        var memberships = scope.ServiceProvider.GetRequiredService<IMembershipRepository>();
+        var roles = scope.ServiceProvider.GetRequiredService<IRoleRepository>();
+        var emailSender = scope.ServiceProvider.GetRequiredService<IEmailSender>();
         var clock = scope.ServiceProvider.GetRequiredService<IClock>();
         var uow = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
         var tenantContext = scope.ServiceProvider.GetRequiredService<TenantContext>();
@@ -332,10 +379,14 @@ public sealed class AlertEvaluationBackgroundService : BackgroundService
             if (tenant.Status != TenantStatus.Active)
                 continue;
 
-            tenantContext.SetTenant(tenant.Id);
+            tenantContext.SetTenant(tenant.Id, tenant.SchemaName);
             var enabled = await rules.ListEnabledAsync(tenant.Id, ct);
             var balance = (await accounts.ListByTenantAsync(tenant.Id, ct)).Sum(a => a.Balance.Amount);
             var forecast = await forecasts.GetLatestAsync(tenant.Id, ct);
+
+            var approved = await invoices.ListAsync(tenant.Id, InvoiceStatus.Approved, null, ct);
+            foreach (var invoice in approved)
+                invoice.MarkOverdueIfNeeded(clock.Today);
 
             foreach (var rule in enabled)
             {
@@ -348,11 +399,32 @@ public sealed class AlertEvaluationBackgroundService : BackgroundService
                         Alert.Create(tenant.Id, AlertSeverity.Warning, rule.Name,
                             $"Forecast projects negative balance of {forecast.ProjectedBalance}.", rule.Id),
                     AlertRuleType.InvoiceDueSoon => await CreateInvoiceDueAlertAsync(tenant.Id, rule, invoices, clock, ct),
+                    AlertRuleType.InvoiceOverdue => await CreateInvoiceOverdueAlertAsync(tenant.Id, rule, invoices, ct),
+                    AlertRuleType.ExpenseAboveThreshold =>
+                        await CreateExpenseAboveThresholdAlertAsync(tenant.Id, rule, transactions, clock, ct),
+                    AlertRuleType.CustomerPaymentOverdue =>
+                        await CreateCustomerPaymentOverdueAlertAsync(tenant.Id, rule, transactions, clock, ct),
                     _ => null
                 };
 
-                if (alert is not null)
-                    await alerts.AddAsync(alert, ct);
+                if (alert is null)
+                    continue;
+
+                await alerts.AddAsync(alert, ct);
+
+                var to = await Fincheck.Application.Common.TenantContactResolver.ResolveOwnerOrAdminEmailAsync(
+                    tenant.Id, memberships, roles, ct);
+                if (!string.IsNullOrWhiteSpace(to))
+                {
+                    _ = AlertChannel.Email;
+                    await emailSender.SendAsync(
+                        new Application.Abstractions.Models.EmailMessage(
+                            to,
+                            $"[Fincheck] {alert.Title}",
+                            $"<p><strong>{alert.Title}</strong></p><p>{alert.Message}</p>",
+                            $"{alert.Title}\n{alert.Message}"),
+                        ct);
+                }
             }
 
             await uow.SaveChangesAsync(ct);
@@ -370,5 +442,95 @@ public sealed class AlertEvaluationBackgroundService : BackgroundService
         return dueSoon.Count == 0
             ? null
             : Alert.Create(tenantId, AlertSeverity.Info, rule.Name, $"{dueSoon.Count} invoice(s) due within 7 days.", rule.Id);
+    }
+
+    private static async Task<Alert?> CreateInvoiceOverdueAlertAsync(
+        TenantId tenantId,
+        AlertRule rule,
+        IInvoiceRepository invoices,
+        CancellationToken ct)
+    {
+        var overdue = await invoices.ListAsync(tenantId, InvoiceStatus.Overdue, null, ct);
+        return overdue.Count == 0
+            ? null
+            : Alert.Create(tenantId, AlertSeverity.Warning, rule.Name, $"{overdue.Count} invoice(s) overdue.", rule.Id);
+    }
+
+    private static async Task<Alert?> CreateExpenseAboveThresholdAlertAsync(
+        TenantId tenantId,
+        AlertRule rule,
+        IBankTransactionRepository transactions,
+        IClock clock,
+        CancellationToken ct)
+    {
+        if (rule.Threshold is null || rule.Threshold <= 0)
+            return null;
+
+        var today = clock.Today;
+        var txs = await transactions.ListByPeriodAsync(tenantId, today.AddDays(-7), today, ct);
+        var expenses = txs.Where(t => t.Amount.Amount < 0).ToList();
+
+        var single = expenses
+            .Where(t => Math.Abs(t.Amount.Amount) >= rule.Threshold.Value)
+            .OrderByDescending(t => Math.Abs(t.Amount.Amount))
+            .FirstOrDefault();
+        if (single is not null)
+        {
+            return Alert.Create(
+                tenantId,
+                AlertSeverity.Warning,
+                rule.Name,
+                $"Expense of {Math.Abs(single.Amount.Amount):0.00} on '{single.Description}' exceeds threshold {rule.Threshold:0.00}.",
+                rule.Id);
+        }
+
+        var dailySum = expenses
+            .GroupBy(t => DateOnly.FromDateTime(t.BookedAt.UtcDateTime))
+            .Select(g => new { Day = g.Key, Total = g.Sum(x => Math.Abs(x.Amount.Amount)) })
+            .Where(x => x.Total >= rule.Threshold.Value)
+            .OrderByDescending(x => x.Total)
+            .FirstOrDefault();
+
+        return dailySum is null
+            ? null
+            : Alert.Create(
+                tenantId,
+                AlertSeverity.Warning,
+                rule.Name,
+                $"Daily expenses on {dailySum.Day:yyyy-MM-dd} total {dailySum.Total:0.00}, above threshold {rule.Threshold:0.00}.",
+                rule.Id);
+    }
+
+    private static async Task<Alert?> CreateCustomerPaymentOverdueAlertAsync(
+        TenantId tenantId,
+        AlertRule rule,
+        IBankTransactionRepository transactions,
+        IClock clock,
+        CancellationToken ct)
+    {
+        var today = clock.Today;
+        var lookbackEnd = today.AddDays(-45);
+        var historyStart = today.AddMonths(-6);
+
+        var recent = await transactions.ListByPeriodAsync(tenantId, lookbackEnd, today, ct);
+        if (recent.Any(t => t.Amount.Amount > 0))
+            return null;
+
+        var history = await transactions.ListByPeriodAsync(tenantId, historyStart, lookbackEnd.AddDays(-1), ct);
+        var historicalInflows = history.Where(t => t.Amount.Amount > 0).ToList();
+        if (historicalInflows.Count < 2)
+            return null;
+
+        var spanDays = Math.Max(1, lookbackEnd.DayNumber - historyStart.DayNumber);
+        if (historicalInflows.Count < spanDays / 35.0)
+            return null;
+
+        var avg = historicalInflows.Average(t => t.Amount.Amount);
+        return Alert.Create(
+            tenantId,
+            AlertSeverity.Critical,
+            rule.Name,
+            $"No customer inflows in the last 45 days, while history shows recurring income (~{avg:0.00}/payment).",
+            rule.Id);
     }
 }

@@ -2,15 +2,18 @@
 @attribute [Authorize]
 @rendermode InteractiveServer
 @using Fincheck.Application.Features.CashFlow
+@using Fincheck.Application.Features.Insights
 @inject IMediator Mediator
 
 <PageTitle>Cash Flow</PageTitle>
 
-<div class="d-flex justify-content-between align-items-center mb-3">
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
     <h3 class="mb-0">Cash Flow</h3>
-    <button class="btn btn-primary" @onclick="GenerateForecast" disabled="@_busy">
-        <i class="bi bi-magic me-1"></i>Gerar previsão
-    </button>
+    <div class="btn-group">
+        <button class="btn btn-outline-primary" @onclick="() => GenerateForecast(30)" disabled="@_busy">30d</button>
+        <button class="btn btn-outline-primary" @onclick="() => GenerateForecast(60)" disabled="@_busy">60d</button>
+        <button class="btn btn-primary" @onclick="() => GenerateForecast(90)" disabled="@_busy">90d</button>
+    </div>
 </div>
 
 <ResultAlert ErrorMessage="@_error" SuccessMessage="@_success" />
@@ -28,6 +31,14 @@ else if (_data is not null)
                 <div class="info-box-content">
                     <span class="info-box-text">Saldo</span>
                     <span class="info-box-number">@_data.TotalBalance.ToString("N2") @_data.Currency</span>
+                    @if (_data.HasMixedCurrencies && _data.ConvertedTotalEur is decimal eur)
+                    {
+                        <span class="text-muted small">Consol. EUR: @eur.ToString("N2")</span>
+                    }
+                    else if (_data.ConvertedTotalEur is decimal eurOnly && _data.Currency != "EUR")
+                    {
+                        <span class="text-muted small">≈ @eurOnly.ToString("N2") EUR</span>
+                    }
                 </div>
             </div>
         </div>
@@ -53,19 +64,73 @@ else if (_data is not null)
             <div class="info-box">
                 <span class="info-box-icon text-bg-info"><i class="bi bi-graph-up-arrow"></i></span>
                 <div class="info-box-content">
-                    <span class="info-box-text">Previsão 30d</span>
-                    <span class="info-box-number">@_data.Forecast30Days.ToString("N2")</span>
+                    <span class="info-box-text">Previsão @_data.ForecastHorizonDays d</span>
+                    <span class="info-box-number">@_data.ForecastProjectedBalance.ToString("N2")</span>
                 </div>
             </div>
         </div>
     </div>
 
-    <div class="card">
+    <div class="row">
+        <div class="col-md-6">
+            <div class="card">
+                <div class="card-header"><h3 class="card-title">Intervalo de confiança</h3></div>
+                <div class="card-body">
+                    <p class="mb-1">Confiança: <strong>@_data.ForecastConfidence.ToString("N0")%</strong></p>
+                    <p class="mb-1">Baixo: @_data.ForecastLowBound.ToString("N2") @_data.Currency</p>
+                    <p class="mb-0">Alto: @_data.ForecastHighBound.ToString("N2") @_data.Currency</p>
+                    <p class="text-muted small mt-2 mb-0">
+                        Última previsão: @(_data.ForecastGeneratedAt?.ToLocalTime().ToString("g") ?? "ainda não gerada")
+                    </p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6">
+            <div class="card">
+                <div class="card-header d-flex justify-content-between">
+                    <h3 class="card-title mb-0">Risco de tesouraria</h3>
+                    <button class="btn btn-sm btn-outline-secondary" @onclick="AssessRisk" disabled="@_busy">Atualizar</button>
+                </div>
+                <div class="card-body">
+                    @if (_data.InsolvencyRiskScore is null)
+                    {
+                        <p class="text-muted mb-0">Ainda sem avaliação. Clique em Atualizar.</p>
+                    }
+                    else
+                    {
+                        <p class="mb-1">Score: <strong>@_data.InsolvencyRiskScore</strong> / 100</p>
+                        <p class="mb-0">Nível: <strong>@_data.InsolvencyRiskLevel</strong></p>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card mt-3">
+        <div class="card-header"><h3 class="card-title">What-if (simulação)</h3></div>
         <div class="card-body">
-            <p class="mb-0 text-muted">
-                Última previsão:
-                @(_data.ForecastGeneratedAt?.ToLocalTime().ToString("g") ?? "ainda não gerada")
-            </p>
+            <p class="text-muted">Ajusta a previsão projetada com um delta mensal. Não persiste até aplicar uma nova previsão.</p>
+            <div class="row g-2 align-items-end">
+                <div class="col-md-3">
+                    <label class="form-label">Delta mensal</label>
+                    <input type="number" class="form-control" @bind="_monthlyDelta" step="100" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Horizonte (dias)</label>
+                    <input type="number" class="form-control" @bind="_whatIfHorizon" min="7" max="180" />
+                </div>
+                <div class="col-md-3">
+                    <button class="btn btn-outline-primary" @onclick="SimulateWhatIf" disabled="@_busy">Simular</button>
+                </div>
+            </div>
+            @if (_whatIf is not null)
+            {
+                <div class="mt-3">
+                    <p class="mb-1">Baseline: <strong>@_whatIf.BaselineProjectedBalance.ToString("N2") @_whatIf.Currency</strong></p>
+                    <p class="mb-1">Simulado: <strong>@_whatIf.SimulatedProjectedBalance.ToString("N2") @_whatIf.Currency</strong></p>
+                    <p class="mb-0">Diferença: <strong>@_whatIf.Difference.ToString("N2")</strong> (delta @_whatIf.MonthlyDelta.ToString("N2")/mês · @_whatIf.HorizonDays d)</p>
+                </div>
+            }
         </div>
     </div>
 }
@@ -76,6 +141,9 @@ else if (_data is not null)
     private string? _error;
     private string? _success;
     private CashFlowDashboardDto? _data;
+    private decimal _monthlyDelta;
+    private int _whatIfHorizon = 30;
+    private WhatIfSimulationDto? _whatIf;
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
 
@@ -90,19 +158,46 @@ else if (_data is not null)
         _loading = false;
     }
 
-    private async Task GenerateForecast()
+    private async Task GenerateForecast(int days)
     {
         _busy = true;
         _error = null;
         _success = null;
-        var result = await Mediator.Send(new GenerateCashFlowForecastCommand(30));
+        var result = await Mediator.Send(new GenerateCashFlowForecastCommand(days));
         if (result.IsFailure)
             _error = result.Error.ToString();
         else
         {
-            _success = "Previsão gerada com sucesso.";
+            _success = $"Previsão {days}d gerada.";
             await LoadAsync();
         }
+        _busy = false;
+    }
+
+    private async Task AssessRisk()
+    {
+        _busy = true;
+        _error = null;
+        var result = await Mediator.Send(new AssessInsolvencyRiskCommand());
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+        {
+            _success = "Risco de insolvência atualizado.";
+            await LoadAsync();
+        }
+        _busy = false;
+    }
+
+    private async Task SimulateWhatIf()
+    {
+        _busy = true;
+        _error = null;
+        var result = await Mediator.Send(new SimulateWhatIfQuery(_monthlyDelta, _whatIfHorizon));
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+            _whatIf = result.Value;
         _busy = false;
     }
 }

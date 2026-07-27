@@ -9,6 +9,8 @@ obj/
 *.db
 *.db-shm
 *.db-wal
+fincheck.db
+fincheck.db-*
 Data/*.db*
 
 ## Node

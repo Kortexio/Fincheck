@@ -103,6 +103,7 @@ public class InvoiceEntity
     public int Currency { get; set; }
     public DateOnly DueDate { get; set; }
     public int Status { get; set; }
+    public Guid? MatchedBankTransactionId { get; set; }
 }
 
 public class DocumentEntity
@@ -116,6 +117,7 @@ public class DocumentEntity
     public string FileName { get; set; } = string.Empty;
     public decimal Confidence { get; set; }
     public DateTimeOffset ReceivedAt { get; set; }
+    public string? ExtractionJson { get; set; }
 }
 
 public class AiInsightEntity

@@ -59,3 +59,13 @@ public sealed class ApproveInvoiceCommandValidator : AbstractValidator<ApproveIn
             .NotEmpty().WithMessage("Invoice id is required.");
     }
 }
+
+public sealed class ApproveInvoicesBatchCommandValidator : AbstractValidator<ApproveInvoicesBatchCommand>
+{
+    public ApproveInvoicesBatchCommandValidator()
+    {
+        RuleFor(x => x.InvoiceIds)
+            .NotNull().WithMessage("Invoice ids are required.")
+            .Must(ids => ids is { Count: > 0 }).WithMessage("Select at least one invoice.");
+    }
+}

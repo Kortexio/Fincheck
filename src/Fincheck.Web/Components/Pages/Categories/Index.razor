@@ -10,7 +10,7 @@
 
 <ResultAlert ErrorMessage="@_error" SuccessMessage="@_success" />
 
-<div class="row">
+<div class="row mb-4">
     <div class="col-md-4">
         <div class="card">
             <div class="card-header">
@@ -79,6 +79,92 @@
     </div>
 </div>
 
+<div class="row">
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">Nova regra</h3>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <label class="form-label">Nome</label>
+                    <InputText class="form-control" @bind-Value="_ruleName" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Padrão (match)</label>
+                    <InputText class="form-control" @bind-Value="_rulePattern" placeholder="ex: continente" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Categoria</label>
+                    <InputSelect class="form-select" @bind-Value="_ruleCategoryId">
+                        <option value="@Guid.Empty">— selecionar —</option>
+                        @if (_items is not null)
+                        {
+                            @foreach (var c in _items)
+                            {
+                                <option value="@c.Id">@c.Name</option>
+                            }
+                        }
+                    </InputSelect>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Prioridade</label>
+                    <InputNumber class="form-control" @bind-Value="_rulePriority" />
+                </div>
+                <button class="btn btn-primary" @onclick="CreateRuleAsync" disabled="@_busy">
+                    Adicionar regra
+                </button>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-8">
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h3 class="card-title mb-0">Regras de categorização</h3>
+                <button class="btn btn-sm btn-outline-secondary" @onclick="RunAutoAsync" disabled="@_busy">
+                    Auto-categorizar
+                </button>
+            </div>
+            <div class="card-body p-0">
+                @if (_rules is null || _rules.Count == 0)
+                {
+                    <EmptyState Message="Sem regras. Recategorizar uma transação cria um hint automaticamente." Icon="bi-magic" />
+                }
+                else
+                {
+                    <table class="table table-striped mb-0">
+                        <thead>
+                            <tr>
+                                <th>Nome</th>
+                                <th>Padrão</th>
+                                <th>Categoria</th>
+                                <th>Prioridade</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var r in _rules)
+                            {
+                                <tr>
+                                    <td>@r.Name</td>
+                                    <td><code>@r.MatchPattern</code></td>
+                                    <td>@(r.CategoryName ?? r.CategoryId.ToString()[..8])</td>
+                                    <td>@r.Priority</td>
+                                    <td>
+                                        <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteRuleAsync(r.Id)" disabled="@_busy">
+                                            Apagar
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
 @code {
     private bool _loading = true;
     private bool _busy;
@@ -87,17 +173,29 @@
     private string _name = string.Empty;
     private string? _color;
     private IReadOnlyList<CategoryDto>? _items;
+    private IReadOnlyList<CategorizationRuleDto>? _rules;
+    private string _ruleName = string.Empty;
+    private string _rulePattern = string.Empty;
+    private Guid _ruleCategoryId = Guid.Empty;
+    private int _rulePriority;
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
 
     private async Task LoadAsync()
     {
         _loading = true;
-        var result = await Mediator.Send(new ListCategoriesQuery());
-        if (result.IsFailure)
-            _error = result.Error.ToString();
+        var cats = await Mediator.Send(new ListCategoriesQuery());
+        if (cats.IsFailure)
+            _error = cats.Error.ToString();
         else
-            _items = result.Value;
+            _items = cats.Value;
+
+        var rules = await Mediator.Send(new ListCategorizationRulesQuery());
+        if (rules.IsFailure)
+            _error = rules.Error.ToString();
+        else
+            _rules = rules.Value;
+
         _loading = false;
     }
 
@@ -116,6 +214,56 @@
             _color = null;
             await LoadAsync();
         }
+        _busy = false;
+    }
+
+    private async Task CreateRuleAsync()
+    {
+        _busy = true;
+        _error = null;
+        _success = null;
+        var result = await Mediator.Send(new CreateCategorizationRuleCommand(
+            _ruleName, _rulePattern, _ruleCategoryId, _rulePriority));
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+        {
+            _success = "Regra criada.";
+            _ruleName = string.Empty;
+            _rulePattern = string.Empty;
+            _ruleCategoryId = Guid.Empty;
+            _rulePriority = 0;
+            await LoadAsync();
+        }
+        _busy = false;
+    }
+
+    private async Task DeleteRuleAsync(Guid id)
+    {
+        _busy = true;
+        _error = null;
+        _success = null;
+        var result = await Mediator.Send(new DeleteCategorizationRuleCommand(id));
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+        {
+            _success = "Regra apagada.";
+            await LoadAsync();
+        }
+        _busy = false;
+    }
+
+    private async Task RunAutoAsync()
+    {
+        _busy = true;
+        _error = null;
+        _success = null;
+        var result = await Mediator.Send(new RunAutoCategorizationCommand());
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+            _success = $"{result.Value} transação(ões) categorizada(s).";
         _busy = false;
     }
 }

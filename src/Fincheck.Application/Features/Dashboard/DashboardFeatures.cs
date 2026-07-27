@@ -1,4 +1,5 @@
 using Fincheck.Application.Abstractions;
+using Fincheck.Application.Abstractions.Ports;
 using Fincheck.Application.Abstractions.Repositories;
 using Fincheck.Application.Authorization;
 using Fincheck.Application.Common;
@@ -19,6 +20,7 @@ public sealed class GetDashboardSummaryQueryHandler : IRequestHandler<GetDashboa
     private readonly IAlertRepository _alerts;
     private readonly IBankTransactionRepository _transactions;
     private readonly ICashFlowForecastRepository _forecasts;
+    private readonly IFxRateProvider _fx;
     private readonly ITenantContext _tenantContext;
     private readonly IClock _clock;
 
@@ -28,6 +30,7 @@ public sealed class GetDashboardSummaryQueryHandler : IRequestHandler<GetDashboa
         IAlertRepository alerts,
         IBankTransactionRepository transactions,
         ICashFlowForecastRepository forecasts,
+        IFxRateProvider fx,
         ITenantContext tenantContext,
         IClock clock)
     {
@@ -36,6 +39,7 @@ public sealed class GetDashboardSummaryQueryHandler : IRequestHandler<GetDashboa
         _alerts = alerts;
         _transactions = transactions;
         _forecasts = forecasts;
+        _fx = fx;
         _tenantContext = tenantContext;
         _clock = clock;
     }
@@ -46,8 +50,33 @@ public sealed class GetDashboardSummaryQueryHandler : IRequestHandler<GetDashboa
             return Result.Failure<DashboardSummaryDto>(ApplicationErrors.Common.TenantRequired);
 
         var accounts = await _accounts.ListByTenantAsync(_tenantContext.TenantId, cancellationToken);
+        var currencies = accounts.Select(a => a.Currency).Distinct().ToList();
+        var hasMixed = currencies.Count > 1;
         var currency = accounts.FirstOrDefault()?.Currency ?? Currency.EUR;
         var totalBalance = accounts.Where(a => a.Currency == currency).Sum(a => a.Balance.Amount);
+
+        decimal? convertedEur = null;
+        if (hasMixed || currency != Currency.EUR)
+        {
+            decimal sumEur = 0;
+            foreach (var account in accounts)
+            {
+                if (account.Currency == Currency.EUR)
+                {
+                    sumEur += account.Balance.Amount;
+                    continue;
+                }
+
+                var rate = await _fx.GetRateAsync(account.Currency, Currency.EUR, _clock.Today, cancellationToken);
+                sumEur += account.Balance.Amount * rate;
+            }
+
+            convertedEur = sumEur;
+        }
+        else if (accounts.Count > 0)
+        {
+            convertedEur = totalBalance;
+        }
 
         var pending = await _invoices.GetPendingReviewAsync(_tenantContext.TenantId, cancellationToken);
         var unread = await _alerts.ListAsync(_tenantContext.TenantId, unreadOnly: true, cancellationToken);
@@ -71,6 +100,8 @@ public sealed class GetDashboardSummaryQueryHandler : IRequestHandler<GetDashboa
             pending.Count,
             unread.Count,
             uncategorized.Count,
-            forecast?.ProjectedBalance.Amount ?? totalBalance));
+            forecast?.ProjectedBalance.Amount ?? totalBalance,
+            convertedEur,
+            hasMixed));
     }
 }

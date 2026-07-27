@@ -1,0 +1,80 @@
+@page "/insights/chat"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using Fincheck.Application.Features.Insights
+@inject IMediator Mediator
+
+<PageTitle>Chat financeiro</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h3 class="mb-0">Chat financeiro</h3>
+    <a class="btn btn-outline-secondary" href="/insights">Insights</a>
+</div>
+
+<ResultAlert ErrorMessage="@_error" />
+
+<div class="card mb-3">
+    <div class="card-body">
+        <p class="text-muted mb-3">
+            Pergunte sobre saldo/balance, despesas/expenses ou faturas/invoices.
+        </p>
+        <div class="input-group">
+            <input class="form-control" @bind="_question" @bind:event="oninput"
+                   placeholder="Qual é o meu saldo?" disabled="@_busy"
+                   @onkeydown="OnKeyDown" />
+            <button class="btn btn-primary" @onclick="AskAsync" disabled="@(_busy || string.IsNullOrWhiteSpace(_question))">
+                Perguntar
+            </button>
+        </div>
+    </div>
+</div>
+
+@if (_messages.Count > 0)
+{
+    <div class="card">
+        <div class="card-body" style="max-height: 480px; overflow: auto;">
+            @foreach (var msg in _messages)
+            {
+                <div class="mb-3">
+                    <div class="fw-semibold @(msg.IsUser ? "text-primary" : "text-success")">
+                        @(msg.IsUser ? "Você" : "Fincheck")
+                    </div>
+                    <pre class="mb-0 mt-1" style="white-space: pre-wrap; font-family: inherit;">@msg.Text</pre>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private bool _busy;
+    private string? _error;
+    private string _question = string.Empty;
+    private readonly List<(bool IsUser, string Text)> _messages = [];
+
+    private async Task OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+            await AskAsync();
+    }
+
+    private async Task AskAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_question) || _busy)
+            return;
+
+        _busy = true;
+        _error = null;
+        var q = _question.Trim();
+        _messages.Add((true, q));
+        _question = string.Empty;
+
+        var result = await Mediator.Send(new AskFinancialChatQuery(q));
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+            _messages.Add((false, result.Value));
+
+        _busy = false;
+    }
+}
