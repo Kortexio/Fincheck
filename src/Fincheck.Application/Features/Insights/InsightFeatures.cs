@@ -372,6 +372,67 @@ public sealed class AssessInsolvencyRiskCommandHandler : IRequestHandler<AssessI
 }
 
 [RequirePermission(Permission.ViewInsights)]
+public sealed record GenerateNegotiationSuggestionsCommand : IRequest<Result<int>>;
+
+public sealed class GenerateNegotiationSuggestionsCommandHandler
+    : IRequestHandler<GenerateNegotiationSuggestionsCommand, Result<int>>
+{
+    private readonly IAiInsightGenerator _ai;
+    private readonly IAiInsightRepository _insights;
+    private readonly ITenantContext _tenantContext;
+    private readonly IUnitOfWork _uow;
+
+    public GenerateNegotiationSuggestionsCommandHandler(
+        IAiInsightGenerator ai,
+        IAiInsightRepository insights,
+        ITenantContext tenantContext,
+        IUnitOfWork uow)
+    {
+        _ai = ai;
+        _insights = insights;
+        _tenantContext = tenantContext;
+        _uow = uow;
+    }
+
+    public async Task<Result<int>> Handle(
+        GenerateNegotiationSuggestionsCommand request,
+        CancellationToken cancellationToken)
+    {
+        if (!_tenantContext.HasTenant)
+            return Result.Failure<int>(ApplicationErrors.Common.TenantRequired);
+
+        var suggestions = await _ai.SuggestNegotiationsAsync(_tenantContext.TenantId, cancellationToken);
+        if (suggestions.Count == 0)
+            return Result.Success(0);
+
+        foreach (var s in suggestions)
+        {
+            var savings = s.EstimatedSavingsPercent is { } pct
+                ? $"\nPoupança estimada: ~{pct:0.#}%."
+                : string.Empty;
+            var body =
+                $"Gastaste {s.TotalSpend:0.00} {s.Currency} com {s.SupplierName} " +
+                $"({s.PeriodStart:d} – {s.PeriodEnd:d}).\n\n" +
+                s.SuggestedTalkingPoints +
+                savings;
+
+            await _insights.AddAsync(
+                AiInsight.Create(
+                    _tenantContext.TenantId,
+                    AiInsightType.NegotiationSuggestion,
+                    $"Negociação sugerida — {s.SupplierName}",
+                    body,
+                    s.PeriodStart,
+                    s.PeriodEnd),
+                cancellationToken);
+        }
+
+        await _uow.SaveChangesAsync(cancellationToken);
+        return Result.Success(suggestions.Count);
+    }
+}
+
+[RequirePermission(Permission.ViewInsights)]
 public sealed record ComparePeriodsCommand(bool YearOverYear = false) : IRequest<Result<Guid>>;
 
 public sealed class ComparePeriodsCommandHandler : IRequestHandler<ComparePeriodsCommand, Result<Guid>>

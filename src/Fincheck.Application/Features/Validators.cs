@@ -38,6 +38,23 @@ public sealed class CreateCategoryCommandValidator : AbstractValidator<CreateCat
     }
 }
 
+public sealed class UpdateCategoryCommandValidator : AbstractValidator<UpdateCategoryCommand>
+{
+    public UpdateCategoryCommandValidator()
+    {
+        RuleFor(x => x.CategoryId)
+            .NotEmpty().WithMessage("Category id is required.");
+
+        RuleFor(x => x.Name)
+            .NotEmpty().WithMessage("Category name is required.")
+            .MaximumLength(100);
+
+        RuleFor(x => x.Color)
+            .MaximumLength(32)
+            .When(x => x.Color is not null);
+    }
+}
+
 public sealed class InviteMemberCommandValidator : AbstractValidator<InviteMemberCommand>
 {
     public InviteMemberCommandValidator()

@@ -40,4 +40,8 @@ public interface IAiInsightGenerator
     Task<SeasonalityResult> DetectSeasonalityAsync(
         TenantId tenantId,
         CancellationToken ct = default);
+
+    Task<IReadOnlyList<NegotiationSuggestionResult>> SuggestNegotiationsAsync(
+        TenantId tenantId,
+        CancellationToken ct = default);
 }

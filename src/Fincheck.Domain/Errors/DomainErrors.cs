@@ -131,6 +131,18 @@ public static class DomainErrors
 
         public static readonly Error NameRequired =
             Error.Validation("Category.NameRequired", "Category name is required.");
+
+        public static readonly Error SelfParent =
+            Error.Validation("Category.SelfParent", "A category cannot be its own parent.");
+
+        public static readonly Error CircularParent =
+            Error.Validation("Category.CircularParent", "Circular category parent relationship is not allowed.");
+
+        public static readonly Error ParentMustBeRoot =
+            Error.Validation("Category.ParentMustBeRoot", "Parent category must be a root category.");
+
+        public static readonly Error MaxDepthExceeded =
+            Error.Validation("Category.MaxDepthExceeded", "Category hierarchy is limited to one level.");
     }
 
     public static class Document

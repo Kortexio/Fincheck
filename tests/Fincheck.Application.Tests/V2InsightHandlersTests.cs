@@ -41,7 +41,80 @@ public sealed class V2InsightHandlersTests
     }
 
     [Fact]
-    public async Task Invoice_ReconcileWith_sets_match_and_marks_paid()
+    public async Task GenerateNegotiationSuggestions_persists_each_suggestion()
+    {
+        var tenantId = TenantId.New();
+        var tenant = Substitute.For<ITenantContext>();
+        tenant.HasTenant.Returns(true);
+        tenant.TenantId.Returns(tenantId);
+
+        var end = DateOnly.FromDateTime(DateTime.UtcNow);
+        var start = end.AddDays(-90);
+        var supplierId = SupplierId.New();
+
+        var ai = Substitute.For<IAiInsightGenerator>();
+        ai.SuggestNegotiationsAsync(tenantId, Arg.Any<CancellationToken>())
+            .Returns([
+                new NegotiationSuggestionResult(
+                    supplierId,
+                    "EDP Comercial",
+                    8400m,
+                    Currency.EUR,
+                    "Gastaste €8400 com EDP Comercial — há margem para renegociar.",
+                    12m,
+                    start,
+                    end),
+                new NegotiationSuggestionResult(
+                    null,
+                    "NOS Comunicações",
+                    2100m,
+                    Currency.EUR,
+                    "Gastaste €2100 com NOS — há margem para renegociar.",
+                    8m,
+                    start,
+                    end)
+            ]);
+
+        var insights = Substitute.For<IAiInsightRepository>();
+        var uow = Substitute.For<IUnitOfWork>();
+
+        var handler = new GenerateNegotiationSuggestionsCommandHandler(ai, insights, tenant, uow);
+        var result = await handler.Handle(new GenerateNegotiationSuggestionsCommand(), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Should().Be(2);
+        await insights.Received(2).AddAsync(
+            Arg.Is<AiInsight>(i => i.Type == AiInsightType.NegotiationSuggestion),
+            Arg.Any<CancellationToken>());
+        await uow.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GenerateNegotiationSuggestions_returns_zero_when_empty()
+    {
+        var tenantId = TenantId.New();
+        var tenant = Substitute.For<ITenantContext>();
+        tenant.HasTenant.Returns(true);
+        tenant.TenantId.Returns(tenantId);
+
+        var ai = Substitute.For<IAiInsightGenerator>();
+        ai.SuggestNegotiationsAsync(tenantId, Arg.Any<CancellationToken>())
+            .Returns(Array.Empty<NegotiationSuggestionResult>());
+
+        var insights = Substitute.For<IAiInsightRepository>();
+        var uow = Substitute.For<IUnitOfWork>();
+
+        var handler = new GenerateNegotiationSuggestionsCommandHandler(ai, insights, tenant, uow);
+        var result = await handler.Handle(new GenerateNegotiationSuggestionsCommand(), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Should().Be(0);
+        await insights.DidNotReceive().AddAsync(Arg.Any<AiInsight>(), Arg.Any<CancellationToken>());
+        await uow.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public void Invoice_ReconcileWith_sets_match_and_marks_paid()
     {
         var supplier = Supplier.Create(TenantId.New(), "Demo Lda").Value;
         var invoice = Invoice.CreateFromExtraction(

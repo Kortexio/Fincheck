@@ -207,3 +207,33 @@ public sealed class ExportForecastReportCommandHandler
         return Result.Success(file);
     }
 }
+
+[RequirePermission(Permission.ExportReports)]
+public sealed record ExportExecutiveDashboardCommand : IRequest<Result<ReportFile>>;
+
+public sealed class ExportExecutiveDashboardCommandHandler
+    : IRequestHandler<ExportExecutiveDashboardCommand, Result<ReportFile>>
+{
+    private readonly IReportExporter _exporter;
+    private readonly ITenantContext _tenantContext;
+
+    public ExportExecutiveDashboardCommandHandler(IReportExporter exporter, ITenantContext tenantContext)
+    {
+        _exporter = exporter;
+        _tenantContext = tenantContext;
+    }
+
+    public async Task<Result<ReportFile>> Handle(
+        ExportExecutiveDashboardCommand request,
+        CancellationToken cancellationToken)
+    {
+        if (!_tenantContext.HasTenant)
+            return Result.Failure<ReportFile>(ApplicationErrors.Common.TenantRequired);
+
+        var file = await _exporter.ExportExecutiveDashboardPdfAsync(
+            _tenantContext.TenantId,
+            cancellationToken);
+
+        return Result.Success(file);
+    }
+}

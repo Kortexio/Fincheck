@@ -41,4 +41,8 @@ public interface IReportExporter
         string format,
         int horizonMonths = 3,
         CancellationToken ct = default);
+
+    Task<ReportFile> ExportExecutiveDashboardPdfAsync(
+        TenantId tenantId,
+        CancellationToken ct = default);
 }

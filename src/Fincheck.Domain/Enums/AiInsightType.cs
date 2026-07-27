@@ -9,5 +9,6 @@ public enum AiInsightType
     RecurringPayment = 5,
     InsolvencyRisk = 6,
     PeriodComparison = 7,
-    Seasonality = 8
+    Seasonality = 8,
+    NegotiationSuggestion = 9
 }

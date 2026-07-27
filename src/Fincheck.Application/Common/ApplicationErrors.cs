@@ -47,6 +47,12 @@ public static class ApplicationErrors
     {
         public static readonly Error NotFound =
             Error.NotFound("Category.NotFound", "Category was not found.");
+
+        public static readonly Error InvalidParent =
+            Error.Validation("Category.InvalidParent", "Parent category is invalid or is not a root category.");
+
+        public static readonly Error CircularParent =
+            Error.Validation("Category.CircularParent", "Circular category parent relationship is not allowed.");
     }
 
     public static class CategorizationRule

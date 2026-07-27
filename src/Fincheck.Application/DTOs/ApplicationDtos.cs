@@ -43,7 +43,8 @@ public sealed record CategoryDto(
     Guid Id,
     string Name,
     Guid? ParentId,
-    string? Color);
+    string? Color,
+    string? ParentName = null);
 
 public sealed record CategorizationRuleDto(
     Guid Id,
@@ -178,6 +179,22 @@ public sealed record DashboardSummaryDto(
     decimal Forecast30Days,
     decimal? ConvertedTotalEur = null,
     bool HasMixedCurrencies = false);
+
+public sealed record ExecutiveExpenseCategoryDto(string Name, decimal Amount);
+
+public sealed record ExecutiveDashboardDto(
+    decimal TotalBalance,
+    string Currency,
+    decimal? ConvertedTotalEur,
+    int RunwayDays,
+    decimal MonthlyBurn,
+    decimal NetCashFlow30Days,
+    decimal Inflows30Days,
+    decimal Outflows30Days,
+    decimal ForecastProjectedBalance,
+    decimal PendingPayablesTotal,
+    IReadOnlyList<ExecutiveExpenseCategoryDto> TopExpenseCategories,
+    DateTimeOffset GeneratedAt);
 
 public sealed record SyncHealthDto(
     int ActiveConnections,

@@ -6,6 +6,7 @@ using Fincheck.Application.Common;
 using Fincheck.Application.DTOs;
 using Fincheck.Domain.Entities;
 using Fincheck.Domain.Enums;
+using Fincheck.Domain.Errors;
 using Fincheck.Domain.ValueObjects;
 using Fincheck.Shared;
 using MediatR;
@@ -32,13 +33,28 @@ public sealed class ListCategoriesQueryHandler : IRequestHandler<ListCategoriesQ
             return Result.Failure<IReadOnlyList<CategoryDto>>(ApplicationErrors.Common.TenantRequired);
 
         var categories = await _categories.ListByTenantAsync(_tenantContext.TenantId, cancellationToken);
-        var dtos = categories.Select(c => new CategoryDto(c.Id.Value, c.Name, c.ParentId?.Value, c.Color)).ToList();
+        var byId = categories.ToDictionary(c => c.Id.Value);
+
+        var dtos = categories
+            .Select(c =>
+            {
+                string? parentName = null;
+                if (c.ParentId is not null && byId.TryGetValue(c.ParentId.Value.Value, out var parent))
+                    parentName = parent.Name;
+
+                return new CategoryDto(c.Id.Value, c.Name, c.ParentId?.Value, c.Color, parentName);
+            })
+            .OrderBy(c => c.ParentId.HasValue ? 1 : 0)
+            .ThenBy(c => c.ParentName ?? c.Name)
+            .ThenBy(c => c.Name)
+            .ToList();
+
         return Result.Success<IReadOnlyList<CategoryDto>>(dtos);
     }
 }
 
 [RequirePermission(Permission.CategorizeTransactions)]
-public sealed record CreateCategoryCommand(string Name, string? Color) : IRequest<Result<Guid>>;
+public sealed record CreateCategoryCommand(string Name, string? Color, Guid? ParentId = null) : IRequest<Result<Guid>>;
 
 public sealed class CreateCategoryCommandHandler : IRequestHandler<CreateCategoryCommand, Result<Guid>>
 {
@@ -61,13 +77,104 @@ public sealed class CreateCategoryCommandHandler : IRequestHandler<CreateCategor
         if (!_tenantContext.HasTenant)
             return Result.Failure<Guid>(ApplicationErrors.Common.TenantRequired);
 
-        var result = Category.Create(_tenantContext.TenantId, request.Name, color: request.Color);
+        var result = Category.Create(_tenantContext.TenantId, request.Name, request.Color);
         if (result.IsFailure)
             return Result.Failure<Guid>(result.Error);
 
-        await _categories.AddAsync(result.Value, cancellationToken);
+        var category = result.Value;
+
+        if (request.ParentId is Guid parentGuid)
+        {
+            var parent = await _categories.GetByIdAsync(
+                CategoryId.From(parentGuid),
+                _tenantContext.TenantId,
+                cancellationToken);
+            if (parent is null)
+                return Result.Failure<Guid>(ApplicationErrors.Category.NotFound);
+
+            var assign = category.AssignParent(parent);
+            if (assign.IsFailure)
+                return Result.Failure<Guid>(MapParentError(assign.Error));
+        }
+
+        await _categories.AddAsync(category, cancellationToken);
         await _uow.SaveChangesAsync(cancellationToken);
-        return Result.Success(result.Value.Id.Value);
+        return Result.Success(category.Id.Value);
+    }
+
+    internal static Error MapParentError(Error error)
+    {
+        if (error == DomainErrors.Category.CircularParent)
+            return ApplicationErrors.Category.CircularParent;
+        if (error == DomainErrors.Category.SelfParent
+            || error == DomainErrors.Category.ParentMustBeRoot
+            || error == DomainErrors.Category.MaxDepthExceeded)
+            return ApplicationErrors.Category.InvalidParent;
+        return error;
+    }
+}
+
+[RequirePermission(Permission.CategorizeTransactions)]
+public sealed record UpdateCategoryCommand(
+    Guid CategoryId,
+    string Name,
+    string? Color,
+    Guid? ParentId) : IRequest<Result>;
+
+public sealed class UpdateCategoryCommandHandler : IRequestHandler<UpdateCategoryCommand, Result>
+{
+    private readonly ICategoryRepository _categories;
+    private readonly ITenantContext _tenantContext;
+    private readonly IUnitOfWork _uow;
+
+    public UpdateCategoryCommandHandler(
+        ICategoryRepository categories,
+        ITenantContext tenantContext,
+        IUnitOfWork uow)
+    {
+        _categories = categories;
+        _tenantContext = tenantContext;
+        _uow = uow;
+    }
+
+    public async Task<Result> Handle(UpdateCategoryCommand request, CancellationToken cancellationToken)
+    {
+        if (!_tenantContext.HasTenant)
+            return Result.Failure(ApplicationErrors.Common.TenantRequired);
+
+        var category = await _categories.GetByIdAsync(
+            CategoryId.From(request.CategoryId),
+            _tenantContext.TenantId,
+            cancellationToken);
+        if (category is null)
+            return Result.Failure(ApplicationErrors.Category.NotFound);
+
+        Category? parent = null;
+        if (request.ParentId is Guid parentGuid)
+        {
+            if (parentGuid == request.CategoryId)
+                return Result.Failure(ApplicationErrors.Category.InvalidParent);
+
+            parent = await _categories.GetByIdAsync(
+                CategoryId.From(parentGuid),
+                _tenantContext.TenantId,
+                cancellationToken);
+            if (parent is null)
+                return Result.Failure(ApplicationErrors.Category.NotFound);
+        }
+
+        var all = await _categories.ListByTenantAsync(_tenantContext.TenantId, cancellationToken);
+        var hasChildren = all.Any(c => c.ParentId == category.Id);
+
+        var assign = category.AssignParent(parent, hasChildren);
+        if (assign.IsFailure)
+            return Result.Failure(CreateCategoryCommandHandler.MapParentError(assign.Error));
+
+        category.Rename(request.Name);
+        category.SetColor(request.Color);
+
+        await _uow.SaveChangesAsync(cancellationToken);
+        return Result.Success();
     }
 }
 

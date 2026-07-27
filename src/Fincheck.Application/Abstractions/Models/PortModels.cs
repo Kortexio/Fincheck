@@ -101,6 +101,16 @@ public sealed record SeasonalityResult(
     IReadOnlyList<MonthlyOutflowAverage> MonthlyAverages,
     IReadOnlyList<int> PeakMonths);
 
+public sealed record NegotiationSuggestionResult(
+    SupplierId? SupplierId,
+    string SupplierName,
+    decimal TotalSpend,
+    Currency Currency,
+    string SuggestedTalkingPoints,
+    decimal? EstimatedSavingsPercent,
+    DateOnly PeriodStart,
+    DateOnly PeriodEnd);
+
 public sealed record MonthlyOutflowAverage(
     int Year,
     int Month,

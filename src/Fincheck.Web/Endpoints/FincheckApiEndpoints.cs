@@ -114,6 +114,16 @@ public static class FincheckApiEndpoints
             return Results.File(file.Content, file.ContentType, file.FileName);
         });
 
+        api.MapGet("/reports/executive-dashboard.pdf", async (ISender sender, CancellationToken ct) =>
+        {
+            var result = await sender.Send(new ExportExecutiveDashboardCommand(), ct);
+            if (result.IsFailure)
+                return Results.BadRequest(new { error = result.Error.Code, message = result.Error.Message });
+
+            var file = result.Value;
+            return Results.File(file.Content, file.ContentType, file.FileName);
+        });
+
         app.MapPost("/api/webhooks/mollie", async (
             HttpRequest request,
             MollieSubscriptionGateway mollie,

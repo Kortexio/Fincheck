@@ -6,6 +6,7 @@ using Fincheck.Application.Abstractions;
 using Fincheck.Application.Abstractions.Models;
 using Fincheck.Application.Abstractions.Ports;
 using Fincheck.Application.Abstractions.Repositories;
+using Fincheck.Domain.Entities;
 using Fincheck.Domain.Enums;
 using Fincheck.Domain.ValueObjects;
 using Fincheck.Infrastructure.Options;
@@ -18,11 +19,19 @@ public sealed class DemoAiInsightGenerator : IAiInsightGenerator
 {
     private readonly IBankTransactionRepository _transactions;
     private readonly IBankAccountRepository _accounts;
+    private readonly ISupplierRepository _suppliers;
+    private readonly IInvoiceRepository _invoices;
 
-    public DemoAiInsightGenerator(IBankTransactionRepository transactions, IBankAccountRepository accounts)
+    public DemoAiInsightGenerator(
+        IBankTransactionRepository transactions,
+        IBankAccountRepository accounts,
+        ISupplierRepository suppliers,
+        IInvoiceRepository invoices)
     {
         _transactions = transactions;
         _accounts = accounts;
+        _suppliers = suppliers;
+        _invoices = invoices;
     }
 
     public async Task<FinancialBriefing> GenerateWeeklyBriefingAsync(TenantId tenantId, CancellationToken ct = default)
@@ -304,6 +313,115 @@ public sealed class DemoAiInsightGenerator : IAiInsightGenerator
             .ToList();
     }
 
+    public async Task<IReadOnlyList<NegotiationSuggestionResult>> SuggestNegotiationsAsync(
+        TenantId tenantId,
+        CancellationToken ct = default)
+    {
+        var end = DateOnly.FromDateTime(DateTime.UtcNow);
+        var start = end.AddDays(-90);
+        var suppliers = await _suppliers.ListByTenantAsync(tenantId, ct);
+        var invoices = await _invoices.ListAsync(tenantId, status: null, dueBefore: null, ct);
+        var txs = await _transactions.ListByPeriodAsync(tenantId, start, end, ct);
+        var outflows = txs.Where(t => t.Amount.Amount < 0).ToList();
+
+        var spendBySupplier = new Dictionary<Guid, (Supplier Supplier, decimal Spend, Currency Currency)>();
+
+        foreach (var supplier in suppliers)
+        {
+            var invoiceSpend = invoices
+                .Where(i => i.SupplierId == supplier.Id && i.DueDate >= start && i.DueDate <= end)
+                .Sum(i => Math.Abs(i.Total.Amount));
+
+            var nameNeedle = supplier.Name.Trim();
+            var txSpend = string.IsNullOrWhiteSpace(nameNeedle)
+                ? 0m
+                : outflows
+                    .Where(t => t.Description.Contains(nameNeedle, StringComparison.OrdinalIgnoreCase))
+                    .Sum(t => Math.Abs(t.Amount.Amount));
+
+            // Prefer invoice totals when present; otherwise use matching outbound txs.
+            var spend = invoiceSpend > 0 ? invoiceSpend : txSpend;
+            if (spend <= 0)
+                continue;
+
+            var currency = invoices.FirstOrDefault(i => i.SupplierId == supplier.Id)?.Total.Currency
+                           ?? outflows.FirstOrDefault()?.Amount.Currency
+                           ?? Currency.EUR;
+            spendBySupplier[supplier.Id.Value] = (supplier, spend, currency);
+        }
+
+        // Also surface unnamed high outflows grouped by description when no suppliers matched.
+        if (spendBySupplier.Count == 0 && outflows.Count > 0)
+        {
+            var topDesc = outflows
+                .GroupBy(t => NormalizeDescription(t.Description))
+                .Where(g => !string.IsNullOrWhiteSpace(g.Key))
+                .Select(g => new
+                {
+                    Name = g.OrderByDescending(x => x.Description.Length).First().Description.Trim(),
+                    Spend = g.Sum(x => Math.Abs(x.Amount.Amount)),
+                    Currency = g.First().Amount.Currency
+                })
+                .OrderByDescending(x => x.Spend)
+                .Take(3)
+                .ToList();
+
+            return topDesc.Select((d, idx) => BuildNegotiationSuggestion(
+                null,
+                d.Name,
+                d.Spend,
+                d.Currency,
+                start,
+                end,
+                idx)).ToList();
+        }
+
+        return spendBySupplier.Values
+            .OrderByDescending(x => x.Spend)
+            .Take(3)
+            .Select((x, idx) => BuildNegotiationSuggestion(
+                x.Supplier.Id,
+                x.Supplier.Name,
+                x.Spend,
+                x.Currency,
+                start,
+                end,
+                idx))
+            .ToList();
+    }
+
+    private static NegotiationSuggestionResult BuildNegotiationSuggestion(
+        SupplierId? supplierId,
+        string supplierName,
+        decimal totalSpend,
+        Currency currency,
+        DateOnly periodStart,
+        DateOnly periodEnd,
+        int rankIndex)
+    {
+        var savingsPct = rankIndex switch
+        {
+            0 => 12m,
+            1 => 8m,
+            _ => 5m
+        };
+
+        var talkingPoints =
+            $"Gastaste {totalSpend:0.00} {currency} com {supplierName} — há margem para renegociar. " +
+            $"Peça desconto por volume, revise condições de pagamento e compare com alternativas no mercado. " +
+            $"Meta indicativa: ~{savingsPct:0.#}% de poupança.";
+
+        return new NegotiationSuggestionResult(
+            supplierId,
+            supplierName,
+            totalSpend,
+            currency,
+            talkingPoints,
+            savingsPct,
+            periodStart,
+            periodEnd);
+    }
+
     private static string NormalizeDescription(string description)
     {
         var lower = description.Trim().ToLowerInvariant();
@@ -465,6 +583,120 @@ public sealed class OllamaInsightGenerator : IAiInsightGenerator
             _logger.LogWarning(ex, "Ollama seasonality narrative failed.");
             return baseline;
         }
+    }
+
+    public async Task<IReadOnlyList<NegotiationSuggestionResult>> SuggestNegotiationsAsync(
+        TenantId tenantId,
+        CancellationToken ct = default)
+    {
+        var baseline = await _fallback.SuggestNegotiationsAsync(tenantId, ct);
+        if (baseline.Count == 0)
+            return baseline;
+
+        try
+        {
+            var spendSummary = JsonSerializer.Serialize(baseline.Select(s => new
+            {
+                supplierId = s.SupplierId?.Value,
+                supplierName = s.SupplierName,
+                totalSpend = s.TotalSpend,
+                currency = s.Currency.ToString(),
+                periodStart = s.PeriodStart.ToString("yyyy-MM-dd"),
+                periodEnd = s.PeriodEnd.ToString("yyyy-MM-dd")
+            }));
+
+            var prompt =
+                "És um consultor financeiro para PME em Portugal. Dado o JSON de gastos por fornecedor " +
+                "(últimos 90 dias), sugere pontos de renegociação. Responde APENAS com um JSON array, sem markdown, " +
+                "no formato: [{\"supplierName\":\"...\",\"suggestedTalkingPoints\":\"...\",\"estimatedSavingsPercent\":10}]. " +
+                "Os talking points devem ser em português e mencionar o valor gasto. Dados:\n" +
+                spendSummary;
+
+            var text = await GenerateTextAsync(prompt, ct);
+            var parsed = TryParseNegotiationSuggestions(text, baseline);
+            return parsed ?? baseline;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Ollama negotiation suggestions failed; using demo fallback.");
+            return baseline;
+        }
+    }
+
+    private static IReadOnlyList<NegotiationSuggestionResult>? TryParseNegotiationSuggestions(
+        string text,
+        IReadOnlyList<NegotiationSuggestionResult> baseline)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return null;
+
+        var json = ExtractJsonArray(text);
+        if (json is null)
+            return null;
+
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Array)
+                return null;
+
+            var results = new List<NegotiationSuggestionResult>();
+            foreach (var el in doc.RootElement.EnumerateArray())
+            {
+                var name = el.TryGetProperty("supplierName", out var n) ? n.GetString() : null;
+                if (string.IsNullOrWhiteSpace(name))
+                    continue;
+
+                var talking = el.TryGetProperty("suggestedTalkingPoints", out var t)
+                    ? t.GetString()
+                    : null;
+                if (string.IsNullOrWhiteSpace(talking))
+                    talking = el.TryGetProperty("summary", out var s) ? s.GetString() : null;
+                if (string.IsNullOrWhiteSpace(talking))
+                    continue;
+
+                decimal? savings = null;
+                if (el.TryGetProperty("estimatedSavingsPercent", out var p) &&
+                    p.ValueKind is JsonValueKind.Number)
+                    savings = p.GetDecimal();
+
+                var match = baseline.FirstOrDefault(b =>
+                    string.Equals(b.SupplierName, name, StringComparison.OrdinalIgnoreCase));
+
+                results.Add(new NegotiationSuggestionResult(
+                    match?.SupplierId,
+                    name.Trim(),
+                    match?.TotalSpend ?? 0m,
+                    match?.Currency ?? Currency.EUR,
+                    talking.Trim(),
+                    savings ?? match?.EstimatedSavingsPercent,
+                    match?.PeriodStart ?? DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-90),
+                    match?.PeriodEnd ?? DateOnly.FromDateTime(DateTime.UtcNow)));
+            }
+
+            return results.Count > 0 ? results : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static string? ExtractJsonArray(string text)
+    {
+        var trimmed = text.Trim();
+        if (trimmed.StartsWith("```", StringComparison.Ordinal))
+        {
+            var lines = trimmed.Split('\n');
+            trimmed = string.Join('\n', lines.Skip(1).TakeWhile(l => !l.TrimStart().StartsWith("```", StringComparison.Ordinal)));
+        }
+
+        var start = trimmed.IndexOf('[');
+        var end = trimmed.LastIndexOf(']');
+        if (start < 0 || end <= start)
+            return null;
+
+        return trimmed[start..(end + 1)];
     }
 
     private async Task<string> GenerateTextAsync(string prompt, CancellationToken ct)

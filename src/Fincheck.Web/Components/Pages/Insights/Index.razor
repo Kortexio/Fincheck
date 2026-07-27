@@ -43,6 +43,9 @@
         <button class="btn btn-outline-primary" @onclick="DetectSeasonality" disabled="@_busy">
             Sazonalidade
         </button>
+        <button class="btn btn-outline-success" @onclick="SuggestNegotiations" disabled="@_busy">
+            Sugerir negociações
+        </button>
         <a class="btn btn-outline-secondary" href="/insights/chat">Chat</a>
     </div>
 </div>
@@ -69,7 +72,7 @@ else
             <div class="card-header">
                 <h3 class="card-title">@insight.Title</h3>
                 <div class="card-tools">
-                    <span class="badge text-bg-primary">@insight.Type</span>
+                    <span class="badge @BadgeClass(insight.Type)">@TypeLabel(insight.Type)</span>
                 </div>
             </div>
             <div class="card-body">
@@ -204,4 +207,34 @@ else
             ? (false, result.Error.ToString())
             : (true, "Análise de sazonalidade gerada.");
     });
+
+    private Task SuggestNegotiations() => RunAsync(async () =>
+    {
+        var result = await Mediator.Send(new GenerateNegotiationSuggestionsCommand());
+        return result.IsFailure
+            ? (false, result.Error.ToString())
+            : (true, $"{result.Value} sugestão(ões) de negociação gerada(s).");
+    });
+
+    private static string BadgeClass(AiInsightType type) => type switch
+    {
+        AiInsightType.NegotiationSuggestion => "text-bg-success",
+        AiInsightType.AnomalyDetection => "text-bg-warning",
+        AiInsightType.InsolvencyRisk => "text-bg-danger",
+        _ => "text-bg-primary"
+    };
+
+    private static string TypeLabel(AiInsightType type) => type switch
+    {
+        AiInsightType.NegotiationSuggestion => "Negociação",
+        AiInsightType.WeeklyBriefing => "Briefing",
+        AiInsightType.AnomalyDetection => "Anomalia",
+        AiInsightType.ExpenseAnalysis => "Despesas",
+        AiInsightType.Recommendation => "Recomendação",
+        AiInsightType.RecurringPayment => "Recorrente",
+        AiInsightType.InsolvencyRisk => "Risco",
+        AiInsightType.PeriodComparison => "Comparação",
+        AiInsightType.Seasonality => "Sazonalidade",
+        _ => type.ToString()
+    };
 }

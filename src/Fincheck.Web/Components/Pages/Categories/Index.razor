@@ -22,6 +22,16 @@
                     <InputText class="form-control" @bind-Value="_name" />
                 </div>
                 <div class="mb-3">
+                    <label class="form-label">Categoria pai</label>
+                    <InputSelect class="form-select" @bind-Value="_parentId">
+                        <option value="">— nenhuma (raiz) —</option>
+                        @foreach (var root in RootCategories)
+                        {
+                            <option value="@root.Id">@root.Name</option>
+                        }
+                    </InputSelect>
+                </div>
+                <div class="mb-3">
                     <label class="form-label">Cor</label>
                     <InputText class="form-control" @bind-Value="_color" placeholder="#0d7377" />
                 </div>
@@ -51,14 +61,16 @@
                         <thead>
                             <tr>
                                 <th>Nome</th>
+                                <th>Pai</th>
                                 <th>Cor</th>
                             </tr>
                         </thead>
                         <tbody>
-                            @foreach (var c in _items)
+                            @foreach (var c in OrderedCategories)
                             {
                                 <tr>
-                                    <td>@c.Name</td>
+                                    <td>@DisplayName(c)</td>
+                                    <td>@(c.ParentName ?? "—")</td>
                                     <td>
                                         @if (!string.IsNullOrWhiteSpace(c.Color))
                                         {
@@ -98,12 +110,9 @@
                     <label class="form-label">Categoria</label>
                     <InputSelect class="form-select" @bind-Value="_ruleCategoryId">
                         <option value="@Guid.Empty">— selecionar —</option>
-                        @if (_items is not null)
+                        @foreach (var c in OrderedCategories)
                         {
-                            @foreach (var c in _items)
-                            {
-                                <option value="@c.Id">@c.Name</option>
-                            }
+                            <option value="@c.Id">@HierarchicalLabel(c)</option>
                         }
                     </InputSelect>
                 </div>
@@ -172,12 +181,46 @@
     private string? _success;
     private string _name = string.Empty;
     private string? _color;
+    private string _parentId = string.Empty;
     private IReadOnlyList<CategoryDto>? _items;
     private IReadOnlyList<CategorizationRuleDto>? _rules;
     private string _ruleName = string.Empty;
     private string _rulePattern = string.Empty;
     private Guid _ruleCategoryId = Guid.Empty;
     private int _rulePriority;
+
+    private IEnumerable<CategoryDto> RootCategories =>
+        (_items ?? []).Where(c => c.ParentId is null).OrderBy(c => c.Name);
+
+    private IEnumerable<CategoryDto> OrderedCategories
+    {
+        get
+        {
+            if (_items is null || _items.Count == 0)
+                return [];
+
+            var result = new List<CategoryDto>();
+            foreach (var root in RootCategories)
+            {
+                result.Add(root);
+                result.AddRange(
+                    _items.Where(c => c.ParentId == root.Id).OrderBy(c => c.Name));
+            }
+
+            // Orphans (parent missing) last
+            result.AddRange(
+                _items.Where(c => c.ParentId is Guid pid && result.All(x => x.Id != c.Id))
+                    .OrderBy(c => c.Name));
+
+            return result;
+        }
+    }
+
+    private static string DisplayName(CategoryDto c) =>
+        c.ParentId is null ? c.Name : $"↳ {c.Name}";
+
+    private static string HierarchicalLabel(CategoryDto c) =>
+        string.IsNullOrWhiteSpace(c.ParentName) ? c.Name : $"{c.ParentName} > {c.Name}";
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
 
@@ -204,7 +247,8 @@
         _busy = true;
         _error = null;
         _success = null;
-        var result = await Mediator.Send(new CreateCategoryCommand(_name, _color));
+        Guid? parentId = Guid.TryParse(_parentId, out var parsed) ? parsed : null;
+        var result = await Mediator.Send(new CreateCategoryCommand(_name, _color, parentId));
         if (result.IsFailure)
             _error = result.Error.ToString();
         else
@@ -212,6 +256,7 @@
             _success = "Categoria criada.";
             _name = string.Empty;
             _color = null;
+            _parentId = string.Empty;
             await LoadAsync();
         }
         _busy = false;

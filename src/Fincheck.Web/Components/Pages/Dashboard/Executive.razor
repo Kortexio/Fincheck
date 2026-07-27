@@ -1,0 +1,174 @@
+@page "/dashboard/executive"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using Fincheck.Application.Features.Dashboard
+@inject IMediator Mediator
+@inject Fincheck.Web.Tenancy.BlazorTenantInitializer TenantInitializer
+
+<PageTitle>Dashboard Executivo</PageTitle>
+
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <h3 class="mb-0">Dashboard Executivo</h3>
+    <a class="btn btn-primary" href="/api/reports/executive-dashboard.pdf" target="_blank">
+        <i class="bi bi-filetype-pdf me-1"></i>Exportar PDF
+    </a>
+</div>
+
+<p class="text-muted">KPIs de alto nível para sócios e investidores.</p>
+
+<ResultAlert ErrorMessage="@_error" />
+
+@if (_loading)
+{
+    <LoadingSpinner />
+}
+else if (_dto is not null)
+{
+    <div class="row">
+        <div class="col-lg-3 col-6">
+            <div class="small-box text-bg-primary">
+                <div class="inner">
+                    <h3>@_dto.TotalBalance.ToString("N2")</h3>
+                    <p>Saldo total (@_dto.Currency)</p>
+                    @if (_dto.ConvertedTotalEur is decimal eur && _dto.Currency != "EUR")
+                    {
+                        <p class="mb-0 small opacity-75">≈ @eur.ToString("N2") EUR</p>
+                    }
+                </div>
+                <div class="icon"><i class="bi bi-wallet2"></i></div>
+            </div>
+        </div>
+        <div class="col-lg-3 col-6">
+            <div class="small-box text-bg-success">
+                <div class="inner">
+                    <h3>@_dto.RunwayDays</h3>
+                    <p>Runway (dias)</p>
+                </div>
+                <div class="icon"><i class="bi bi-hourglass-split"></i></div>
+            </div>
+        </div>
+        <div class="col-lg-3 col-6">
+            <div class="small-box text-bg-danger">
+                <div class="inner">
+                    <h3>@_dto.MonthlyBurn.ToString("N0")</h3>
+                    <p>Burn mensal (@_dto.Currency)</p>
+                </div>
+                <div class="icon"><i class="bi bi-fire"></i></div>
+            </div>
+        </div>
+        <div class="col-lg-3 col-6">
+            <div class="small-box @(_dto.NetCashFlow30Days >= 0 ? "text-bg-info" : "text-bg-warning")">
+                <div class="inner">
+                    <h3>@_dto.NetCashFlow30Days.ToString("N0")</h3>
+                    <p>Cash flow líquido (30d)</p>
+                </div>
+                <div class="icon"><i class="bi bi-arrow-left-right"></i></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row">
+        <div class="col-md-4">
+            <div class="info-box">
+                <span class="info-box-icon text-bg-success"><i class="bi bi-arrow-down-circle"></i></span>
+                <div class="info-box-content">
+                    <span class="info-box-text">Entradas (30d)</span>
+                    <span class="info-box-number">@_dto.Inflows30Days.ToString("N2") @_dto.Currency</span>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="info-box">
+                <span class="info-box-icon text-bg-danger"><i class="bi bi-arrow-up-circle"></i></span>
+                <div class="info-box-content">
+                    <span class="info-box-text">Saídas (30d)</span>
+                    <span class="info-box-number">@_dto.Outflows30Days.ToString("N2") @_dto.Currency</span>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="info-box">
+                <span class="info-box-icon text-bg-primary"><i class="bi bi-graph-up"></i></span>
+                <div class="info-box-content">
+                    <span class="info-box-text">Previsão (forecast)</span>
+                    <span class="info-box-number">@_dto.ForecastProjectedBalance.ToString("N2") @_dto.Currency</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row">
+        <div class="col-md-4">
+            <div class="info-box">
+                <span class="info-box-icon text-bg-warning"><i class="bi bi-cash-stack"></i></span>
+                <div class="info-box-content">
+                    <span class="info-box-text">Contas a pagar</span>
+                    <span class="info-box-number">@_dto.PendingPayablesTotal.ToString("N2") @_dto.Currency</span>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-8">
+            <div class="info-box">
+                <span class="info-box-icon text-bg-secondary"><i class="bi bi-clock-history"></i></span>
+                <div class="info-box-content">
+                    <span class="info-box-text">Gerado em</span>
+                    <span class="info-box-number">@_dto.GeneratedAt.LocalDateTime.ToString("g")</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h3 class="card-title">Top 5 categorias de despesa (90 dias)</h3>
+        </div>
+        <div class="card-body p-0">
+            @if (_dto.TopExpenseCategories.Count == 0)
+            {
+                <p class="p-3 mb-0 text-muted">Sem despesas categorizáveis no período.</p>
+            }
+            else
+            {
+                <table class="table table-striped mb-0">
+                    <thead>
+                        <tr>
+                            <th>Categoria</th>
+                            <th class="text-end">Montante</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in _dto.TopExpenseCategories)
+                        {
+                            <tr>
+                                <td>@row.Name</td>
+                                <td class="text-end">@row.Amount.ToString("N2") @_dto.Currency</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private bool _loading = true;
+    private string? _error;
+    private ExecutiveDashboardDto? _dto;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await TenantInitializer.EnsureAsync();
+
+        var result = await Mediator.Send(new GetExecutiveDashboardQuery());
+        if (result.IsFailure)
+        {
+            _error = result.Error.ToString();
+            _loading = false;
+            return;
+        }
+
+        _dto = result.Value;
+        _loading = false;
+    }
+}
