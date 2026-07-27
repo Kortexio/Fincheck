@@ -172,6 +172,14 @@ public sealed record BankSyncResult(
     IReadOnlyList<SyncedTransaction> Transactions,
     string? ExternalSessionId = null);
 
+public sealed record BankWebhookProcessResult(
+    BankConnectionId? ConnectionId,
+    TenantId? TenantId,
+    int SyncedTransactionCount,
+    string Message,
+    bool Success = true,
+    BankSyncResult? Sync = null);
+
 public sealed record ReportFile(
     string FileName,
     string ContentType,

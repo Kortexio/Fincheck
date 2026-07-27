@@ -36,8 +36,10 @@ public sealed class FincheckDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<CashFlowForecastEntity> CashFlowForecasts => Set<CashFlowForecastEntity>();
     public DbSet<EmailIngestionLogEntity> EmailIngestionLogs => Set<EmailIngestionLogEntity>();
     public DbSet<AccessAuditLogEntity> AccessAuditLogs => Set<AccessAuditLogEntity>();
+    public DbSet<ApiKeyEntity> ApiKeys => Set<ApiKeyEntity>();
     public DbSet<CategorizationRuleEntity> CategorizationRules => Set<CategorizationRuleEntity>();
     public DbSet<OutboxJobEntity> OutboxJobs => Set<OutboxJobEntity>();
+    public DbSet<PushSubscriptionEntity> PushSubscriptions => Set<PushSubscriptionEntity>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

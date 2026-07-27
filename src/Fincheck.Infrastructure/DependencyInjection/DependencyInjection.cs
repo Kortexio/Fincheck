@@ -12,11 +12,13 @@ using Fincheck.Infrastructure.Options;
 using Fincheck.Infrastructure.Payments;
 using Fincheck.Infrastructure.Persistence;
 using Fincheck.Infrastructure.Persistence.Repositories;
+using Fincheck.Infrastructure.Push;
 using Fincheck.Infrastructure.Reports;
 using Fincheck.Infrastructure.Security;
 using Fincheck.Infrastructure.Seed;
 using Fincheck.Infrastructure.Tenancy;
 using Fincheck.Infrastructure.Time;
+using Fincheck.Infrastructure.Enrichment;
 using Fincheck.Infrastructure.Validation;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -35,6 +37,7 @@ public static class DependencyInjection
         services.Configure<EmailOptions>(configuration.GetSection(EmailOptions.SectionName));
         services.Configure<DocumentsOptions>(configuration.GetSection(DocumentsOptions.SectionName));
         services.Configure<FxOptions>(configuration.GetSection(FxOptions.SectionName));
+        services.Configure<PushOptions>(configuration.GetSection(PushOptions.SectionName));
         services.AddHttpClient();
 
         var connectionString = configuration.GetConnectionString("DefaultConnection")
@@ -140,6 +143,10 @@ public static class DependencyInjection
         services.AddScoped<IAlertRepository>(sp => sp.GetRequiredService<AlertRepository>());
         services.AddScoped<IChangeSync>(sp => sp.GetRequiredService<AlertRepository>());
 
+        services.AddScoped<PushSubscriptionRepository>();
+        services.AddScoped<IPushSubscriptionRepository>(sp => sp.GetRequiredService<PushSubscriptionRepository>());
+        services.AddScoped<IChangeSync>(sp => sp.GetRequiredService<PushSubscriptionRepository>());
+
         services.AddScoped<ICashFlowForecastRepository, CashFlowForecastRepository>();
 
         services.AddScoped<EmailIngestionLogRepository>();
@@ -148,11 +155,16 @@ public static class DependencyInjection
 
         services.AddScoped<IAccessAuditLogRepository, AccessAuditLogRepository>();
 
+        services.AddScoped<ApiKeyRepository>();
+        services.AddScoped<IApiKeyRepository>(sp => sp.GetRequiredService<ApiKeyRepository>());
+        services.AddScoped<IChangeSync>(sp => sp.GetRequiredService<ApiKeyRepository>());
+
         var aiOptions = configuration.GetSection(AiOptions.SectionName).Get<AiOptions>() ?? new AiOptions();
         var bankOptions = configuration.GetSection(EnableBankingOptions.SectionName).Get<EnableBankingOptions>() ?? new EnableBankingOptions();
         var mollieOptions = configuration.GetSection(MollieOptions.SectionName).Get<MollieOptions>() ?? new MollieOptions();
         var emailOptions = configuration.GetSection(EmailOptions.SectionName).Get<EmailOptions>() ?? new EmailOptions();
         var fxOptions = configuration.GetSection(FxOptions.SectionName).Get<FxOptions>() ?? new FxOptions();
+        var pushOptions = configuration.GetSection(PushOptions.SectionName).Get<PushOptions>() ?? new PushOptions();
 
         // Resolve by credentials/keys (not only global Integrations:UseDemoProviders).
         // ApplicationId present → real Enable Banking unless EnableBanking:UseDemo is true.
@@ -167,7 +179,7 @@ public static class DependencyInjection
             || (string.Equals(provider, "imap", StringComparison.OrdinalIgnoreCase)
                 && string.IsNullOrWhiteSpace(emailOptions.ImapUser));
 
-        services.AddSingleton<DemoBankAggregator>();
+        services.AddScoped<DemoBankAggregator>();
         if (demoBank)
             services.AddScoped<IBankAggregator>(sp => sp.GetRequiredService<DemoBankAggregator>());
         else
@@ -242,6 +254,19 @@ public static class DependencyInjection
         else
             services.AddScoped<INifValidator>(sp => sp.GetRequiredService<HttpAtNifValidator>());
 
+        var integrationOptions = configuration.GetSection(IntegrationOptions.SectionName).Get<IntegrationOptions>()
+            ?? new IntegrationOptions();
+        var documentsOptions = configuration.GetSection(DocumentsOptions.SectionName).Get<DocumentsOptions>()
+            ?? new DocumentsOptions();
+        var demoSupplierEnrichment = integrationOptions.UseDemoProviders || documentsOptions.UseDemoEnrichment;
+
+        services.AddScoped<DemoSupplierEnricher>();
+        services.AddHttpClient<HttpSupplierEnricher>();
+        if (demoSupplierEnrichment)
+            services.AddScoped<ISupplierEnricher>(sp => sp.GetRequiredService<DemoSupplierEnricher>());
+        else
+            services.AddScoped<ISupplierEnricher>(sp => sp.GetRequiredService<HttpSupplierEnricher>());
+
         services.AddScoped<IActionAuditWriter, ActionAuditWriter>();
 
         services.AddScoped<DemoSubscriptionGateway>();
@@ -250,6 +275,13 @@ public static class DependencyInjection
             services.AddScoped<ISubscriptionGateway>(sp => sp.GetRequiredService<DemoSubscriptionGateway>());
         else
             services.AddScoped<ISubscriptionGateway>(sp => sp.GetRequiredService<MollieSubscriptionGateway>());
+
+        services.AddScoped<DemoPushNotifier>();
+        services.AddScoped<WebPushNotifier>();
+        if (pushOptions.UseDemo)
+            services.AddScoped<IPushNotifier>(sp => sp.GetRequiredService<DemoPushNotifier>());
+        else
+            services.AddScoped<IPushNotifier>(sp => sp.GetRequiredService<WebPushNotifier>());
 
         services.AddHostedService<BankSyncBackgroundService>();
         services.AddHostedService<WeeklyBriefingBackgroundService>();

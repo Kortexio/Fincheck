@@ -1,0 +1,177 @@
+@page "/suppliers"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using Fincheck.Application.Features.Suppliers
+@inject IMediator Mediator
+
+<PageTitle>Fornecedores</PageTitle>
+
+<h3 class="mb-3">Fornecedores</h3>
+
+<ResultAlert ErrorMessage="@_error" SuccessMessage="@_success" />
+
+<div class="row mb-4">
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">Novo fornecedor</h3>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <label class="form-label">Nome</label>
+                    <InputText class="form-control" @bind-Value="_name" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">NIF</label>
+                    <InputText class="form-control" @bind-Value="_nif" placeholder="123456789" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">IBAN</label>
+                    <InputText class="form-control" @bind-Value="_iban" />
+                </div>
+                <button class="btn btn-primary" @onclick="CreateAsync" disabled="@_busy">
+                    Criar
+                </button>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-8">
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">Lista</h3>
+            </div>
+            <div class="card-body p-0">
+                @if (_loading)
+                {
+                    <LoadingSpinner />
+                }
+                else if (_items is null || _items.Count == 0)
+                {
+                    <EmptyState Message="Ainda não existem fornecedores." Icon="bi-building" />
+                }
+                else
+                {
+                    <table class="table table-striped mb-0">
+                        <thead>
+                            <tr>
+                                <th>Nome</th>
+                                <th>NIF</th>
+                                <th>Nome legal</th>
+                                <th>Sector</th>
+                                <th>Morada</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var s in _items)
+                            {
+                                <tr>
+                                    <td>@s.Name</td>
+                                    <td>@(s.Nif ?? "—")</td>
+                                    <td>@(s.LegalName ?? "—")</td>
+                                    <td>@(s.Sector ?? "—")</td>
+                                    <td>@(s.Address ?? "—")</td>
+                                    <td class="text-end">
+                                        @if (!string.IsNullOrWhiteSpace(s.Nif))
+                                        {
+                                            <button class="btn btn-sm btn-outline-primary"
+                                                    @onclick="() => EnrichAsync(s.Id)"
+                                                    disabled="@_busy">
+                                                Enriquecer
+                                            </button>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private bool _loading = true;
+    private bool _busy;
+    private string? _error;
+    private string? _success;
+    private string _name = string.Empty;
+    private string? _nif;
+    private string? _iban;
+    private IReadOnlyList<SupplierDto>? _items;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            var result = await Mediator.Send(new ListSuppliersQuery());
+            if (result.IsFailure)
+            {
+                _error = result.Error.Message;
+                _items = null;
+            }
+            else
+            {
+                _items = result.Value;
+            }
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task CreateAsync()
+    {
+        _busy = true;
+        _error = null;
+        _success = null;
+        try
+        {
+            var result = await Mediator.Send(new CreateSupplierCommand(_name, _nif, _iban));
+            if (result.IsFailure)
+            {
+                _error = result.Error.Message;
+                return;
+            }
+
+            _success = "Fornecedor criado.";
+            _name = string.Empty;
+            _nif = null;
+            _iban = null;
+            await LoadAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task EnrichAsync(Guid supplierId)
+    {
+        _busy = true;
+        _error = null;
+        _success = null;
+        try
+        {
+            var result = await Mediator.Send(new EnrichSupplierCommand(supplierId));
+            if (result.IsFailure)
+            {
+                _error = result.Error.Message;
+                return;
+            }
+
+            _success = "Fornecedor enriquecido via NIF.";
+            await LoadAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

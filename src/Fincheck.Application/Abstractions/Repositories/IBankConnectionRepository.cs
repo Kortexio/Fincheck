@@ -50,6 +50,8 @@ public sealed class BankConnection
 public interface IBankConnectionRepository
 {
     Task<BankConnection?> GetByIdAsync(BankConnectionId id, TenantId tenantId, CancellationToken ct = default);
+    Task<BankConnection?> FindByIdAsync(BankConnectionId id, CancellationToken ct = default);
+    Task<BankConnection?> FindByExternalConnectionIdAsync(string externalConnectionId, CancellationToken ct = default);
     Task<IReadOnlyList<BankConnection>> ListByTenantAsync(TenantId tenantId, CancellationToken ct = default);
     Task AddAsync(BankConnection connection, CancellationToken ct = default);
 }

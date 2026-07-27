@@ -111,6 +111,9 @@ internal sealed class SupplierConfiguration : IEntityTypeConfiguration<SupplierE
         b.Property(x => x.Name).HasMaxLength(200).IsRequired();
         b.Property(x => x.Nif).HasMaxLength(20);
         b.Property(x => x.Iban).HasMaxLength(34);
+        b.Property(x => x.LegalName).HasMaxLength(300);
+        b.Property(x => x.Sector).HasMaxLength(200);
+        b.Property(x => x.Address).HasMaxLength(500);
         b.HasIndex(x => x.TenantId);
     }
 }
@@ -212,6 +215,20 @@ internal sealed class AccessAuditLogConfiguration : IEntityTypeConfiguration<Acc
     }
 }
 
+internal sealed class ApiKeyConfiguration : IEntityTypeConfiguration<ApiKeyEntity>
+{
+    public void Configure(EntityTypeBuilder<ApiKeyEntity> b)
+    {
+        b.ToTable("ApiKeys");
+        b.HasKey(x => x.Id);
+        b.Property(x => x.Name).HasMaxLength(120).IsRequired();
+        b.Property(x => x.KeyHash).HasMaxLength(128).IsRequired();
+        b.Property(x => x.KeyPrefix).HasMaxLength(16).IsRequired();
+        b.HasIndex(x => x.KeyHash).IsUnique();
+        b.HasIndex(x => x.TenantId);
+    }
+}
+
 internal sealed class CategorizationRuleConfiguration : IEntityTypeConfiguration<CategorizationRuleEntity>
 {
     public void Configure(EntityTypeBuilder<CategorizationRuleEntity> b)
@@ -232,5 +249,20 @@ internal sealed class OutboxJobConfiguration : IEntityTypeConfiguration<OutboxJo
         b.HasKey(x => x.Id);
         b.Property(x => x.JobType).HasMaxLength(100).IsRequired();
         b.HasIndex(x => new { x.Status, x.CreatedAt });
+    }
+}
+
+internal sealed class PushSubscriptionConfiguration : IEntityTypeConfiguration<PushSubscriptionEntity>
+{
+    public void Configure(EntityTypeBuilder<PushSubscriptionEntity> b)
+    {
+        b.ToTable("PushSubscriptions");
+        b.HasKey(x => x.Id);
+        b.Property(x => x.UserExternalId).HasMaxLength(200).IsRequired();
+        b.Property(x => x.Endpoint).HasMaxLength(2048).IsRequired();
+        b.Property(x => x.P256dh).HasMaxLength(500).IsRequired();
+        b.Property(x => x.Auth).HasMaxLength(500).IsRequired();
+        b.HasIndex(x => new { x.TenantId, x.Endpoint }).IsUnique();
+        b.HasIndex(x => x.TenantId);
     }
 }

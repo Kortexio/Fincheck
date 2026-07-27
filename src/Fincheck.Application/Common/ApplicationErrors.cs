@@ -105,4 +105,16 @@ public static class ApplicationErrors
         public static readonly Error NotActive =
             Error.Conflict("Subscription.NotActive", "Subscription is not active.");
     }
+
+    public static class Push
+    {
+        public static readonly Error InvalidSubscription =
+            Error.Validation("Push.InvalidSubscription", "Push subscription endpoint and keys are required.");
+    }
+
+    public static class ApiKey
+    {
+        public static readonly Error NotFound =
+            Error.NotFound("ApiKey.NotFound", "API key was not found.");
+    }
 }

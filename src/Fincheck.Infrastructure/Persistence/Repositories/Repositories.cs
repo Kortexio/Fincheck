@@ -146,6 +146,23 @@ public sealed class BankConnectionRepository : IBankConnectionRepository, IChang
         return Track(row);
     }
 
+    public async Task<BankConnection?> FindByIdAsync(BankConnectionId id, CancellationToken ct = default)
+    {
+        var row = await _db.BankConnections.FirstOrDefaultAsync(x => x.Id == id.Value, ct);
+        return Track(row);
+    }
+
+    public async Task<BankConnection?> FindByExternalConnectionIdAsync(string externalConnectionId, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(externalConnectionId))
+            return null;
+
+        var row = await _db.BankConnections.FirstOrDefaultAsync(
+            x => x.ExternalConnectionId == externalConnectionId,
+            ct);
+        return Track(row);
+    }
+
     public async Task<IReadOnlyList<BankConnection>> ListByTenantAsync(TenantId tenantId, CancellationToken ct = default)
     {
         var rows = await _db.BankConnections.Where(x => x.TenantId == tenantId.Value).ToListAsync(ct);
@@ -720,5 +737,107 @@ public sealed class AccessAuditLogRepository : IAccessAuditLogRepository
             .Take(limit)
             .ToListAsync(ct);
         return rows.Select(DomainMappers.ToDomain).ToList();
+    }
+}
+
+public sealed class ApiKeyRepository : IApiKeyRepository, IChangeSync
+{
+    private readonly FincheckDbContext _db;
+    private readonly EntityTracker _tracker = new();
+
+    public ApiKeyRepository(FincheckDbContext db) => _db = db;
+
+    public void SyncChanges() => _tracker.SyncChanges();
+
+    public async Task AddAsync(ApiKey key, CancellationToken ct = default) =>
+        await _db.ApiKeys.AddAsync(DomainMappers.ToPersistence(key), ct);
+
+    public async Task<ApiKey?> GetByIdAsync(ApiKeyId id, TenantId tenantId, CancellationToken ct = default)
+    {
+        var row = await _db.ApiKeys
+            .FirstOrDefaultAsync(x => x.Id == id.Value && x.TenantId == tenantId.Value, ct);
+        return Track(row);
+    }
+
+    public async Task<ApiKey?> GetByHashAsync(string keyHash, CancellationToken ct = default)
+    {
+        var row = await _db.ApiKeys.FirstOrDefaultAsync(x => x.KeyHash == keyHash, ct);
+        return Track(row);
+    }
+
+    public async Task<IReadOnlyList<ApiKey>> ListByTenantAsync(TenantId tenantId, CancellationToken ct = default)
+    {
+        var rows = await _db.ApiKeys
+            .Where(x => x.TenantId == tenantId.Value)
+            .OrderByDescending(x => x.CreatedAt)
+            .ToListAsync(ct);
+        return rows.Select(r => Track(r)!).ToList()!;
+    }
+
+    public Task UpdateAsync(ApiKey key, CancellationToken ct = default)
+    {
+        // Changes are synced via IChangeSync when the entity was loaded through Track.
+        // For safety, ensure the tracked row reflects current domain state.
+        _tracker.SyncChanges();
+        return Task.CompletedTask;
+    }
+
+    private ApiKey? Track(ApiKeyEntity? row)
+    {
+        if (row is null) return null;
+        var domain = DomainMappers.ToDomain(row);
+        _tracker.Track(() => DomainMappers.Apply(domain, row));
+        return domain;
+    }
+}
+
+public sealed class PushSubscriptionRepository : IPushSubscriptionRepository, IChangeSync
+{
+    private readonly FincheckDbContext _db;
+    private readonly EntityTracker _tracker = new();
+
+    public PushSubscriptionRepository(FincheckDbContext db) => _db = db;
+
+    public void SyncChanges() => _tracker.SyncChanges();
+
+    public async Task<PushSubscription?> GetByEndpointAsync(
+        TenantId tenantId,
+        string endpoint,
+        CancellationToken ct = default)
+    {
+        var row = await _db.PushSubscriptions
+            .FirstOrDefaultAsync(x => x.TenantId == tenantId.Value && x.Endpoint == endpoint, ct);
+        return Track(row);
+    }
+
+    public async Task<IReadOnlyList<PushSubscription>> ListByTenantAsync(
+        TenantId tenantId,
+        CancellationToken ct = default)
+    {
+        var rows = await _db.PushSubscriptions
+            .Where(x => x.TenantId == tenantId.Value)
+            .ToListAsync(ct);
+        return rows.Select(r => Track(r)!).ToList()!;
+    }
+
+    public async Task AddAsync(PushSubscription subscription, CancellationToken ct = default) =>
+        await _db.PushSubscriptions.AddAsync(DomainMappers.ToPersistence(subscription), ct);
+
+    public async Task RemoveAsync(PushSubscription subscription, CancellationToken ct = default)
+    {
+        var row = await _db.PushSubscriptions
+            .FirstOrDefaultAsync(
+                x => x.Id == subscription.Id.Value && x.TenantId == subscription.TenantId.Value,
+                ct);
+        if (row is not null)
+            _db.PushSubscriptions.Remove(row);
+    }
+
+    private PushSubscription? Track(PushSubscriptionEntity? row)
+    {
+        if (row is null) return null;
+        var domain = DomainMappers.ToDomain(row);
+        _tracker.Track(() => DomainMappers.Apply(domain, row));
+        return domain;
     }
 }

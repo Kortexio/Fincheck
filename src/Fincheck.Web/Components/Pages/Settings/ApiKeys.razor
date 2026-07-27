@@ -1,0 +1,174 @@
+@page "/settings/api-keys"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using Fincheck.Application.DTOs
+@using Fincheck.Application.Features.ApiKeys
+@inject IMediator Mediator
+
+<PageTitle>API Keys</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h3 class="mb-0">API Keys</h3>
+    <a class="btn btn-outline-secondary" href="/settings">Definições</a>
+</div>
+
+<p class="text-muted">
+    Chaves para integração ERP via <code>X-Api-Key</code> nos endpoints públicos
+    <code>/api/v1/...</code>. A chave em texto só é mostrada uma vez na criação.
+</p>
+
+<ResultAlert ErrorMessage="@_error" SuccessMessage="@_success" />
+
+@if (!string.IsNullOrEmpty(_plaintextOnce))
+{
+    <div class="alert alert-warning" role="alert">
+        <strong>Guarde esta chave agora</strong> — não será possível voltar a vê-la.
+        <div class="mt-2">
+            <code class="user-select-all">@_plaintextOnce</code>
+        </div>
+        <button type="button" class="btn btn-sm btn-outline-secondary mt-2" @onclick="DismissPlaintext">
+            Ok, já guardei
+        </button>
+    </div>
+}
+
+<div class="card mb-3">
+    <div class="card-header">
+        <h3 class="card-title mb-0">Nova chave</h3>
+    </div>
+    <div class="card-body">
+        <div class="row g-2 align-items-end">
+            <div class="col-md-6">
+                <label class="form-label" for="api-key-name">Nome</label>
+                <input id="api-key-name" class="form-control" @bind="_newName" placeholder="Ex.: Primavera ERP" maxlength="120" />
+            </div>
+            <div class="col-md-auto">
+                <button class="btn btn-primary" @onclick="CreateKey" disabled="@(_busy || string.IsNullOrWhiteSpace(_newName))">
+                    Criar chave
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (_loading)
+{
+    <LoadingSpinner />
+}
+else
+{
+    <div class="card">
+        <div class="card-body p-0">
+            @if (_items is null || _items.Count == 0)
+            {
+                <EmptyState Message="Ainda não há API keys." Icon="bi-key" />
+            }
+            else
+            {
+                <table class="table table-striped mb-0">
+                    <thead>
+                        <tr>
+                            <th>Nome</th>
+                            <th>Prefixo</th>
+                            <th>Criada</th>
+                            <th>Último uso</th>
+                            <th>Estado</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var key in _items)
+                        {
+                            <tr>
+                                <td>@key.Name</td>
+                                <td><code>@key.KeyPrefix…</code></td>
+                                <td>@key.CreatedAt.ToLocalTime().ToString("g")</td>
+                                <td>@(key.LastUsedAt?.ToLocalTime().ToString("g") ?? "—")</td>
+                                <td>
+                                    @if (key.IsRevoked)
+                                    {
+                                        <span class="badge text-bg-secondary">Revogada</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge text-bg-success">Ativa</span>
+                                    }
+                                </td>
+                                <td class="text-end">
+                                    @if (!key.IsRevoked)
+                                    {
+                                        <button class="btn btn-sm btn-outline-danger" @onclick="() => RevokeKey(key)" disabled="@_busy">
+                                            Revogar
+                                        </button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private bool _loading = true;
+    private bool _busy;
+    private string? _error;
+    private string? _success;
+    private string? _plaintextOnce;
+    private string _newName = string.Empty;
+    private IReadOnlyList<ApiKeyDto>? _items;
+
+    protected override async Task OnInitializedAsync() => await ReloadAsync();
+
+    private async Task ReloadAsync()
+    {
+        _loading = true;
+        _error = null;
+        var result = await Mediator.Send(new ListApiKeysQuery());
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+            _items = result.Value;
+        _loading = false;
+    }
+
+    private async Task CreateKey()
+    {
+        _busy = true;
+        _error = null;
+        _success = null;
+        var result = await Mediator.Send(new CreateApiKeyCommand(_newName.Trim()));
+        if (result.IsFailure)
+        {
+            _error = result.Error.ToString();
+        }
+        else
+        {
+            _plaintextOnce = result.Value.Plaintext;
+            _success = $"Chave «{result.Value.Name}» criada.";
+            _newName = string.Empty;
+            await ReloadAsync();
+        }
+        _busy = false;
+    }
+
+    private async Task RevokeKey(ApiKeyDto key)
+    {
+        _busy = true;
+        _error = null;
+        _success = null;
+        var result = await Mediator.Send(new RevokeApiKeyCommand(key.Id));
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+        {
+            _success = $"Chave «{key.Name}» revogada.";
+            await ReloadAsync();
+        }
+        _busy = false;
+    }
+
+    private void DismissPlaintext() => _plaintextOnce = null;
+}

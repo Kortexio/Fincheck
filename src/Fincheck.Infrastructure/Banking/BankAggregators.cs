@@ -3,13 +3,13 @@ using System.Globalization;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Fincheck.Application.Abstractions;
 using Fincheck.Application.Abstractions.Models;
 using Fincheck.Application.Abstractions.Ports;
 using Fincheck.Application.Abstractions.Repositories;
 using Fincheck.Domain.Enums;
 using Fincheck.Domain.ValueObjects;
 using Fincheck.Infrastructure.Options;
+using Fincheck.Infrastructure.Security;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -18,6 +18,10 @@ namespace Fincheck.Infrastructure.Banking;
 public sealed class DemoBankAggregator : IBankAggregator
 {
     private static readonly ConcurrentDictionary<string, (TenantId TenantId, BankConnectionId ConnectionId)> Pending = new();
+
+    private readonly IBankConnectionRepository _connections;
+
+    public DemoBankAggregator(IBankConnectionRepository connections) => _connections = connections;
 
     public Task<BankConnectionSession> StartConnectionAsync(
         TenantId tenantId,
@@ -52,6 +56,59 @@ public sealed class DemoBankAggregator : IBankAggregator
     public Task<string> GetReconnectUrlAsync(BankConnectionId connectionId, CancellationToken ct = default) =>
         Task.FromResult($"/banking/demo/reconnect?connectionId={connectionId.Value}");
 
+    public async Task<BankWebhookProcessResult> ProcessWebhookAsync(
+        string provider,
+        string payload,
+        IDictionary<string, string> headers,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(payload))
+            return SoftFail("Empty webhook payload.");
+
+        JsonDocument doc;
+        try
+        {
+            doc = JsonDocument.Parse(payload);
+        }
+        catch (JsonException)
+        {
+            return SoftFail("Invalid JSON webhook payload.");
+        }
+
+        using (doc)
+        {
+            var root = doc.RootElement;
+            var connectionRaw = TryGetString(root, "connectionId")
+                                ?? TryGetString(root, "connection_id");
+            if (string.IsNullOrWhiteSpace(connectionRaw) || !Guid.TryParse(connectionRaw, out var connectionGuid))
+                return SoftFail("Missing or invalid connectionId in webhook payload.");
+
+            var connectionId = BankConnectionId.From(connectionGuid);
+            var connection = await _connections.FindByIdAsync(connectionId, ct);
+            if (connection is null)
+                return SoftFail($"Bank connection {connectionGuid} was not found.");
+
+            var sync = await SyncAsync(connectionId, ct);
+            return new BankWebhookProcessResult(
+                connection.Id,
+                connection.TenantId,
+                sync.Transactions.Count,
+                $"Processed demo webhook event '{TryGetString(root, "event") ?? "unknown"}'.",
+                Success: true,
+                Sync: sync);
+        }
+    }
+
+    private static BankWebhookProcessResult SoftFail(string message) =>
+        new(null, null, 0, message, Success: false);
+
+    private static string? TryGetString(JsonElement el, string name) =>
+        el.ValueKind == JsonValueKind.Object
+        && el.TryGetProperty(name, out var prop)
+        && prop.ValueKind == JsonValueKind.String
+            ? prop.GetString()
+            : null;
+
     private static BankSyncResult BuildDemoSync(BankConnectionId connectionId, string? externalSessionId = null)
     {
         var accountId = BankAccountId.New();
@@ -83,7 +140,8 @@ public sealed class EnableBankingAggregator : IBankAggregator
     private readonly EnableBankingOptions _options;
     private readonly DemoBankAggregator _demo;
     private readonly IBankConnectionRepository _connections;
-    private readonly ITenantContext _tenantContext;
+    private readonly ITenantRepository _tenants;
+    private readonly TenantContext _tenantContext;
     private readonly ILogger<EnableBankingAggregator> _logger;
 
     public EnableBankingAggregator(
@@ -91,13 +149,15 @@ public sealed class EnableBankingAggregator : IBankAggregator
         IOptions<EnableBankingOptions> options,
         DemoBankAggregator demo,
         IBankConnectionRepository connections,
-        ITenantContext tenantContext,
+        ITenantRepository tenants,
+        TenantContext tenantContext,
         ILogger<EnableBankingAggregator> logger)
     {
         _http = http;
         _options = options.Value;
         _demo = demo;
         _connections = connections;
+        _tenants = tenants;
         _tenantContext = tenantContext;
         _logger = logger;
         if (!string.IsNullOrWhiteSpace(_options.BaseUrl))
@@ -253,6 +313,97 @@ public sealed class EnableBankingAggregator : IBankAggregator
             : _options.BaseUrl.TrimEnd('/');
         return Task.FromResult($"{baseUrl}/auth/reconnect?connection_id={connectionId.Value}");
     }
+
+    public async Task<BankWebhookProcessResult> ProcessWebhookAsync(
+        string provider,
+        string payload,
+        IDictionary<string, string> headers,
+        CancellationToken ct = default)
+    {
+        if (!VerifyWebhookSecret(headers))
+            return SoftFail("Invalid or missing webhook secret.");
+
+        if (string.IsNullOrWhiteSpace(payload))
+            return SoftFail("Empty webhook payload.");
+
+        JsonDocument doc;
+        try
+        {
+            doc = JsonDocument.Parse(payload);
+        }
+        catch (JsonException)
+        {
+            return SoftFail("Invalid JSON webhook payload.");
+        }
+
+        using (doc)
+        {
+            var root = doc.RootElement;
+            var connection = await ResolveConnectionFromPayloadAsync(root, ct);
+            if (connection is null)
+                return SoftFail("Incomplete webhook payload: could not resolve bank connection.");
+
+            var tenant = await _tenants.GetByIdAsync(connection.TenantId, ct);
+            _tenantContext.SetTenant(connection.TenantId, tenant?.SchemaName);
+
+            var sync = await SyncAsync(connection.Id, ct);
+            var eventName = TryGetString(root, "event")
+                            ?? TryGetString(root, "type")
+                            ?? "unknown";
+
+            return new BankWebhookProcessResult(
+                connection.Id,
+                connection.TenantId,
+                sync.Transactions.Count,
+                $"Processed Enable Banking webhook event '{eventName}'.",
+                Success: true,
+                Sync: sync);
+        }
+    }
+
+    private bool VerifyWebhookSecret(IDictionary<string, string> headers)
+    {
+        if (string.IsNullOrWhiteSpace(_options.WebhookSecret))
+            return true;
+
+        var provided = FindHeader(headers, "X-EnableBanking-Signature")
+                       ?? FindHeader(headers, "X-Webhook-Secret");
+        return string.Equals(provided, _options.WebhookSecret, StringComparison.Ordinal);
+    }
+
+    private static string? FindHeader(IDictionary<string, string> headers, string name)
+    {
+        foreach (var pair in headers)
+        {
+            if (string.Equals(pair.Key, name, StringComparison.OrdinalIgnoreCase))
+                return pair.Value;
+        }
+
+        return null;
+    }
+
+    private async Task<BankConnection?> ResolveConnectionFromPayloadAsync(JsonElement root, CancellationToken ct)
+    {
+        var connectionRaw = TryGetString(root, "connectionId")
+                            ?? TryGetString(root, "connection_id")
+                            ?? TryGetString(root, "session_id")
+                            ?? TryGetString(root, "sessionId");
+
+        if (string.IsNullOrWhiteSpace(connectionRaw))
+            return null;
+
+        if (Guid.TryParse(connectionRaw, out var connectionGuid))
+        {
+            var byId = await _connections.FindByIdAsync(BankConnectionId.From(connectionGuid), ct);
+            if (byId is not null)
+                return byId;
+        }
+
+        return await _connections.FindByExternalConnectionIdAsync(connectionRaw, ct);
+    }
+
+    private static BankWebhookProcessResult SoftFail(string message) =>
+        new(null, null, 0, message, Success: false);
 
     private async Task<BankConnectionSession> DemoStartAsync(
         TenantId tenantId,

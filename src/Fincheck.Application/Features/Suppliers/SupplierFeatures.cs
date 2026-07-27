@@ -6,9 +6,11 @@ using Fincheck.Application.Common;
 using Fincheck.Application.DTOs;
 using Fincheck.Domain.Entities;
 using Fincheck.Domain.Enums;
+using Fincheck.Domain.Errors;
 using Fincheck.Domain.ValueObjects;
 using Fincheck.Shared;
 using MediatR;
+using Microsoft.Extensions.Logging;
 
 namespace Fincheck.Application.Features.Suppliers;
 
@@ -20,19 +22,25 @@ public sealed class CreateSupplierCommandHandler : IRequestHandler<CreateSupplie
 {
     private readonly ISupplierRepository _suppliers;
     private readonly INifValidator _nifValidator;
+    private readonly ISupplierEnricher _enricher;
     private readonly ITenantContext _tenantContext;
     private readonly IUnitOfWork _uow;
+    private readonly ILogger<CreateSupplierCommandHandler> _logger;
 
     public CreateSupplierCommandHandler(
         ISupplierRepository suppliers,
         INifValidator nifValidator,
+        ISupplierEnricher enricher,
         ITenantContext tenantContext,
-        IUnitOfWork uow)
+        IUnitOfWork uow,
+        ILogger<CreateSupplierCommandHandler> logger)
     {
         _suppliers = suppliers;
         _nifValidator = nifValidator;
+        _enricher = enricher;
         _tenantContext = tenantContext;
         _uow = uow;
+        _logger = logger;
     }
 
     public async Task<Result<Guid>> Handle(CreateSupplierCommand request, CancellationToken cancellationToken)
@@ -64,9 +72,74 @@ public sealed class CreateSupplierCommandHandler : IRequestHandler<CreateSupplie
         if (created.IsFailure)
             return Result.Failure<Guid>(created.Error);
 
-        await _suppliers.AddAsync(created.Value, cancellationToken);
+        var supplier = created.Value;
+        if (nif is not null)
+            await TryEnrichAsync(supplier, nif.Value, cancellationToken);
+
+        await _suppliers.AddAsync(supplier, cancellationToken);
         await _uow.SaveChangesAsync(cancellationToken);
-        return Result.Success(created.Value.Id.Value);
+        return Result.Success(supplier.Id.Value);
+    }
+
+    private async Task TryEnrichAsync(Supplier supplier, string nif, CancellationToken ct)
+    {
+        try
+        {
+            var enrichment = await _enricher.EnrichByNifAsync(nif, ct);
+            if (enrichment is { IsValid: true })
+                supplier.ApplyEnrichment(enrichment.LegalName, enrichment.Sector, enrichment.Address);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Best-effort supplier enrichment failed for NIF {Nif}.", nif);
+        }
+    }
+}
+
+[RequirePermission(Permission.ManageInvoices)]
+public sealed record EnrichSupplierCommand(Guid SupplierId) : IRequest<Result>;
+
+public sealed class EnrichSupplierCommandHandler : IRequestHandler<EnrichSupplierCommand, Result>
+{
+    private readonly ISupplierRepository _suppliers;
+    private readonly ISupplierEnricher _enricher;
+    private readonly ITenantContext _tenantContext;
+    private readonly IUnitOfWork _uow;
+
+    public EnrichSupplierCommandHandler(
+        ISupplierRepository suppliers,
+        ISupplierEnricher enricher,
+        ITenantContext tenantContext,
+        IUnitOfWork uow)
+    {
+        _suppliers = suppliers;
+        _enricher = enricher;
+        _tenantContext = tenantContext;
+        _uow = uow;
+    }
+
+    public async Task<Result> Handle(EnrichSupplierCommand request, CancellationToken cancellationToken)
+    {
+        if (!_tenantContext.HasTenant)
+            return Result.Failure(ApplicationErrors.Common.TenantRequired);
+
+        var supplier = await _suppliers.GetByIdAsync(
+            SupplierId.From(request.SupplierId),
+            _tenantContext.TenantId,
+            cancellationToken);
+        if (supplier is null)
+            return Result.Failure(DomainErrors.Supplier.NotFound);
+
+        if (supplier.Nif is null)
+            return Result.Failure(DomainErrors.Supplier.NifRequired);
+
+        var enrichment = await _enricher.EnrichByNifAsync(supplier.Nif.Value, cancellationToken);
+        if (enrichment is not { IsValid: true })
+            return Result.Failure(DomainErrors.Supplier.EnrichmentFailed);
+
+        supplier.ApplyEnrichment(enrichment.LegalName, enrichment.Sector, enrichment.Address);
+        await _uow.SaveChangesAsync(cancellationToken);
+        return Result.Success();
     }
 }
 
@@ -90,7 +163,14 @@ public sealed class ListSuppliersQueryHandler : IRequestHandler<ListSuppliersQue
             return Result.Failure<IReadOnlyList<SupplierDto>>(ApplicationErrors.Common.TenantRequired);
 
         var items = await _suppliers.ListByTenantAsync(_tenantContext.TenantId, cancellationToken);
-        var dtos = items.Select(s => new SupplierDto(s.Id.Value, s.Name, s.Nif?.Value, s.Iban?.Value)).ToList();
+        var dtos = items.Select(s => new SupplierDto(
+            s.Id.Value,
+            s.Name,
+            s.Nif?.Value,
+            s.Iban?.Value,
+            s.LegalName,
+            s.Sector,
+            s.Address)).ToList();
         return Result.Success<IReadOnlyList<SupplierDto>>(dtos);
     }
 }

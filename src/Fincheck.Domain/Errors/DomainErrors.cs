@@ -110,6 +110,12 @@ public static class DomainErrors
 
         public static readonly Error NameRequired =
             Error.Validation("Supplier.NameRequired", "Supplier name is required.");
+
+        public static readonly Error NifRequired =
+            Error.Validation("Supplier.NifRequired", "Supplier NIF is required for enrichment.");
+
+        public static readonly Error EnrichmentFailed =
+            Error.Validation("Supplier.EnrichmentFailed", "Could not enrich supplier from NIF.");
     }
 
     public static class BankAccount
@@ -164,5 +170,17 @@ public static class DomainErrors
 
         public static readonly Error NameRequired =
             Error.Validation("AlertRule.NameRequired", "Alert rule name is required.");
+    }
+
+    public static class ApiKey
+    {
+        public static readonly Error NotFound =
+            Error.NotFound("ApiKey.NotFound", "API key was not found.");
+
+        public static readonly Error NameRequired =
+            Error.Validation("ApiKey.NameRequired", "API key name is required.");
+
+        public static readonly Error AlreadyRevoked =
+            Error.Conflict("ApiKey.AlreadyRevoked", "API key is already revoked.");
     }
 }

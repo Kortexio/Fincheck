@@ -130,3 +130,17 @@ public readonly record struct CategorizationRuleId(Guid Value)
     public static CategorizationRuleId From(Guid value) => new(value);
     public override string ToString() => Value.ToString();
 }
+
+public readonly record struct PushSubscriptionId(Guid Value)
+{
+    public static PushSubscriptionId New() => new(Guid.NewGuid());
+    public static PushSubscriptionId From(Guid value) => new(value);
+    public override string ToString() => Value.ToString();
+}
+
+public readonly record struct ApiKeyId(Guid Value)
+{
+    public static ApiKeyId New() => new(Guid.NewGuid());
+    public static ApiKeyId From(Guid value) => new(value);
+    public override string ToString() => Value.ToString();
+}

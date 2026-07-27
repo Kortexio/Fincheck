@@ -1,3 +1,4 @@
+using Fincheck.Application.Features.ApiKeys;
 using Fincheck.Application.Features.Categories;
 using Fincheck.Application.Features.Invoices;
 using Fincheck.Application.Features.Team;
@@ -84,5 +85,24 @@ public sealed class ApproveInvoicesBatchCommandValidator : AbstractValidator<App
         RuleFor(x => x.InvoiceIds)
             .NotNull().WithMessage("Invoice ids are required.")
             .Must(ids => ids is { Count: > 0 }).WithMessage("Select at least one invoice.");
+    }
+}
+
+public sealed class CreateApiKeyCommandValidator : AbstractValidator<CreateApiKeyCommand>
+{
+    public CreateApiKeyCommandValidator()
+    {
+        RuleFor(x => x.Name)
+            .NotEmpty().WithMessage("API key name is required.")
+            .MaximumLength(120);
+    }
+}
+
+public sealed class RevokeApiKeyCommandValidator : AbstractValidator<RevokeApiKeyCommand>
+{
+    public RevokeApiKeyCommandValidator()
+    {
+        RuleFor(x => x.Id)
+            .NotEmpty().WithMessage("API key id is required.");
     }
 }

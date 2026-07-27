@@ -1,5 +1,6 @@
 using Fincheck.Application.Abstractions;
 using Fincheck.Application.Abstractions.Repositories;
+using Fincheck.Application.Features.Banking;
 using Fincheck.Application.Features.Invoices;
 using Fincheck.Application.Features.Reports;
 using Fincheck.Domain.Enums;
@@ -189,6 +190,64 @@ public static class FincheckApiEndpoints
             await uow.SaveChangesAsync(ct);
             logger.LogInformation("Mollie webhook: tenant {TenantId} plan set to {Plan}", tenant.Id.Value, plan);
             return Results.Ok();
+        }).AllowAnonymous();
+
+        app.MapPost("/api/webhooks/banking/{provider}", async (
+            string provider,
+            HttpRequest request,
+            ISender sender,
+            ILoggerFactory loggerFactory,
+            CancellationToken ct) =>
+        {
+            var logger = loggerFactory.CreateLogger("BankingWebhook");
+            using var reader = new StreamReader(request.Body);
+            var payload = await reader.ReadToEndAsync(ct);
+
+            var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var header in request.Headers)
+                headers[header.Key] = header.Value.ToString();
+
+            try
+            {
+                var result = await sender.Send(
+                    new ProcessBankWebhookCommand(provider, payload, headers),
+                    ct);
+
+                if (result.IsFailure)
+                {
+                    logger.LogWarning(
+                        "Banking webhook ({Provider}) failed: {Code} {Message}",
+                        provider,
+                        result.Error.Code,
+                        result.Error.Message);
+                    return Results.Ok(new { synced = 0, message = result.Error.Message });
+                }
+
+                if (result.Value.Synced == 0
+                    && !string.IsNullOrWhiteSpace(result.Value.Message)
+                    && result.Value.Message.Contains("Invalid", StringComparison.OrdinalIgnoreCase))
+                {
+                    logger.LogWarning(
+                        "Banking webhook ({Provider}): {Message}",
+                        provider,
+                        result.Value.Message);
+                }
+                else
+                {
+                    logger.LogInformation(
+                        "Banking webhook ({Provider}): synced={Synced} message={Message}",
+                        provider,
+                        result.Value.Synced,
+                        result.Value.Message);
+                }
+
+                return Results.Ok(new { synced = result.Value.Synced, message = result.Value.Message });
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Banking webhook ({Provider}) threw unexpectedly.", provider);
+                return Results.Ok(new { synced = 0, message = "Webhook processing failed." });
+            }
         }).AllowAnonymous();
 
         return app;

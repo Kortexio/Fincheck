@@ -91,11 +91,23 @@ public sealed record AccessAuditLogDto(
     string? Permission,
     DateTimeOffset OccurredAt);
 
+public sealed record ApiKeyDto(
+    Guid Id,
+    string Name,
+    string KeyPrefix,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? RevokedAt,
+    DateTimeOffset? LastUsedAt,
+    bool IsRevoked);
+
 public sealed record SupplierDto(
     Guid Id,
     string Name,
     string? Nif,
-    string? Iban);
+    string? Iban,
+    string? LegalName = null,
+    string? Sector = null,
+    string? Address = null);
 
 public sealed record DocumentReviewDto(
     Guid DocumentId,
@@ -212,3 +224,5 @@ public sealed record CategorySuggestionDto(
     Guid? CategoryId,
     string CategoryName,
     decimal Confidence);
+
+public sealed record BankWebhookResultDto(int Synced, string Message);

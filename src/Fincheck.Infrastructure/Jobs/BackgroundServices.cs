@@ -370,6 +370,7 @@ public sealed class AlertEvaluationBackgroundService : BackgroundService
         var memberships = scope.ServiceProvider.GetRequiredService<IMembershipRepository>();
         var roles = scope.ServiceProvider.GetRequiredService<IRoleRepository>();
         var emailSender = scope.ServiceProvider.GetRequiredService<IEmailSender>();
+        var pushNotifier = scope.ServiceProvider.GetRequiredService<IPushNotifier>();
         var clock = scope.ServiceProvider.GetRequiredService<IClock>();
         var uow = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
         var tenantContext = scope.ServiceProvider.GetRequiredService<TenantContext>();
@@ -424,6 +425,18 @@ public sealed class AlertEvaluationBackgroundService : BackgroundService
                             $"<p><strong>{alert.Title}</strong></p><p>{alert.Message}</p>",
                             $"{alert.Title}\n{alert.Message}"),
                         ct);
+                }
+
+                if (alert.Severity == AlertSeverity.Critical)
+                {
+                    try
+                    {
+                        await pushNotifier.SendAsync(tenant.Id, alert.Title, alert.Message, ct);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "Push notification failed for tenant {TenantId}.", tenant.Id.Value);
+                    }
                 }
             }
 

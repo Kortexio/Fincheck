@@ -160,6 +160,7 @@ public sealed class EvaluateAlertRulesCommandHandler : IRequestHandler<EvaluateA
     private readonly IMembershipRepository _memberships;
     private readonly IRoleRepository _roles;
     private readonly IEmailSender _emailSender;
+    private readonly IPushNotifier _pushNotifier;
     private readonly ITenantContext _tenantContext;
     private readonly IClock _clock;
     private readonly IUnitOfWork _uow;
@@ -174,6 +175,7 @@ public sealed class EvaluateAlertRulesCommandHandler : IRequestHandler<EvaluateA
         IMembershipRepository memberships,
         IRoleRepository roles,
         IEmailSender emailSender,
+        IPushNotifier pushNotifier,
         ITenantContext tenantContext,
         IClock clock,
         IUnitOfWork uow)
@@ -187,6 +189,7 @@ public sealed class EvaluateAlertRulesCommandHandler : IRequestHandler<EvaluateA
         _memberships = memberships;
         _roles = roles;
         _emailSender = emailSender;
+        _pushNotifier = pushNotifier;
         _tenantContext = tenantContext;
         _clock = clock;
         _uow = uow;
@@ -238,6 +241,22 @@ public sealed class EvaluateAlertRulesCommandHandler : IRequestHandler<EvaluateA
             created++;
 
             await TrySendAlertEmailAsync(alert, cancellationToken);
+
+            if (alert.Severity == AlertSeverity.Critical)
+            {
+                try
+                {
+                    await _pushNotifier.SendAsync(
+                        _tenantContext.TenantId,
+                        alert.Title,
+                        alert.Message,
+                        cancellationToken);
+                }
+                catch
+                {
+                    // Best-effort push — do not fail alert evaluation.
+                }
+            }
         }
 
         await _uow.SaveChangesAsync(cancellationToken);

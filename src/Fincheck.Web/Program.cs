@@ -20,12 +20,13 @@ builder.Services.AddScoped<IdentityUserAccessor>();
 builder.Services.AddScoped<IdentityRedirectManager>();
 builder.Services.AddScoped<AuthenticationStateProvider, IdentityRevalidatingAuthenticationStateProvider>();
 
-builder.Services.AddAuthentication(options =>
+var authenticationBuilder = builder.Services.AddAuthentication(options =>
     {
         options.DefaultScheme = IdentityConstants.ApplicationScheme;
         options.DefaultSignInScheme = IdentityConstants.ExternalScheme;
-    })
-    .AddIdentityCookies();
+    });
+authenticationBuilder.AddIdentityCookies();
+authenticationBuilder.AddFincheckApiKeyAuthentication();
 
 builder.Services.AddAuthorization();
 builder.Services.AddDatabaseDeveloperPageExceptionFilter();
@@ -77,6 +78,8 @@ else
 
 app.UseHttpsRedirection();
 app.UseAntiforgery();
+app.UseAuthentication();
+app.UseAuthorization();
 app.UseMiddleware<TenantResolutionMiddleware>();
 
 app.MapStaticAssets();
@@ -85,6 +88,7 @@ app.MapRazorComponents<App>()
 
 app.MapAdditionalIdentityEndpoints();
 app.MapFincheckApi();
+app.MapPublicApi();
 
 using (var scope = app.Services.CreateScope())
 {

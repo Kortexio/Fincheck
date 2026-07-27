@@ -92,6 +92,9 @@ public class SupplierEntity
     public string? Iban { get; set; }
     public int AutoApproveAfterCount { get; set; }
     public int ApprovalCountWithoutCorrection { get; set; }
+    public string? LegalName { get; set; }
+    public string? Sector { get; set; }
+    public string? Address { get; set; }
 }
 
 public class InvoiceEntity
@@ -189,6 +192,18 @@ public class AccessAuditLogEntity
     public DateTimeOffset OccurredAt { get; set; }
 }
 
+public class ApiKeyEntity
+{
+    public Guid Id { get; set; }
+    public Guid TenantId { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string KeyHash { get; set; } = string.Empty;
+    public string KeyPrefix { get; set; } = string.Empty;
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? RevokedAt { get; set; }
+    public DateTimeOffset? LastUsedAt { get; set; }
+}
+
 public class CategorizationRuleEntity
 {
     public Guid Id { get; set; }
@@ -210,4 +225,15 @@ public class OutboxJobEntity
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? ProcessedAt { get; set; }
     public string? Error { get; set; }
+}
+
+public class PushSubscriptionEntity
+{
+    public Guid Id { get; set; }
+    public Guid TenantId { get; set; }
+    public string UserExternalId { get; set; } = string.Empty;
+    public string Endpoint { get; set; } = string.Empty;
+    public string P256dh { get; set; } = string.Empty;
+    public string Auth { get; set; } = string.Empty;
+    public DateTimeOffset CreatedAt { get; set; }
 }

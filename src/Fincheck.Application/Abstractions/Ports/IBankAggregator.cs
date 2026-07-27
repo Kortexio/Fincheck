@@ -20,4 +20,10 @@ public interface IBankAggregator
     Task<BankSyncResult> SyncAsync(BankConnectionId connectionId, CancellationToken ct = default);
 
     Task<string> GetReconnectUrlAsync(BankConnectionId connectionId, CancellationToken ct = default);
+
+    Task<BankWebhookProcessResult> ProcessWebhookAsync(
+        string provider,
+        string payload,
+        IDictionary<string, string> headers,
+        CancellationToken ct = default);
 }

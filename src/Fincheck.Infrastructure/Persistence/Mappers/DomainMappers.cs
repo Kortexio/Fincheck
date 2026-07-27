@@ -221,7 +221,10 @@ internal static class DomainMappers
             e.Nif is null ? null : Nif.Rehydrate(e.Nif),
             e.Iban is null ? null : Iban.Rehydrate(e.Iban),
             e.AutoApproveAfterCount,
-            e.ApprovalCountWithoutCorrection);
+            e.ApprovalCountWithoutCorrection,
+            e.LegalName,
+            e.Sector,
+            e.Address);
 
     public static SupplierEntity ToPersistence(Supplier d) => new()
     {
@@ -231,7 +234,10 @@ internal static class DomainMappers
         Nif = d.Nif?.Value,
         Iban = d.Iban?.Value,
         AutoApproveAfterCount = d.AutoApproveAfterCount,
-        ApprovalCountWithoutCorrection = d.ApprovalCountWithoutCorrection
+        ApprovalCountWithoutCorrection = d.ApprovalCountWithoutCorrection,
+        LegalName = d.LegalName,
+        Sector = d.Sector,
+        Address = d.Address
     };
 
     public static void Apply(Supplier d, SupplierEntity e)
@@ -241,6 +247,9 @@ internal static class DomainMappers
         e.Iban = d.Iban?.Value;
         e.AutoApproveAfterCount = d.AutoApproveAfterCount;
         e.ApprovalCountWithoutCorrection = d.ApprovalCountWithoutCorrection;
+        e.LegalName = d.LegalName;
+        e.Sector = d.Sector;
+        e.Address = d.Address;
     }
 
     public static Invoice ToDomain(InvoiceEntity e) =>
@@ -460,6 +469,36 @@ internal static class DomainMappers
         OccurredAt = d.OccurredAt
     };
 
+    public static ApiKey ToDomain(ApiKeyEntity e) =>
+        ApiKey.Rehydrate(
+            ApiKeyId.From(e.Id),
+            TenantId.From(e.TenantId),
+            e.Name,
+            e.KeyHash,
+            e.KeyPrefix,
+            e.CreatedAt,
+            e.RevokedAt,
+            e.LastUsedAt);
+
+    public static ApiKeyEntity ToPersistence(ApiKey d) => new()
+    {
+        Id = d.Id.Value,
+        TenantId = d.TenantId.Value,
+        Name = d.Name,
+        KeyHash = d.KeyHash,
+        KeyPrefix = d.KeyPrefix,
+        CreatedAt = d.CreatedAt,
+        RevokedAt = d.RevokedAt,
+        LastUsedAt = d.LastUsedAt
+    };
+
+    public static void Apply(ApiKey d, ApiKeyEntity e)
+    {
+        e.Name = d.Name;
+        e.RevokedAt = d.RevokedAt;
+        e.LastUsedAt = d.LastUsedAt;
+    }
+
     public static CategorizationRule ToDomain(CategorizationRuleEntity e) =>
         CategorizationRule.Rehydrate(
             CategorizationRuleId.From(e.Id),
@@ -488,5 +527,32 @@ internal static class DomainMappers
         e.CategoryId = d.CategoryId.Value;
         e.IsEnabled = d.IsEnabled;
         e.Priority = d.Priority;
+    }
+
+    public static PushSubscription ToDomain(PushSubscriptionEntity e) =>
+        PushSubscription.Rehydrate(
+            PushSubscriptionId.From(e.Id),
+            TenantId.From(e.TenantId),
+            e.UserExternalId,
+            e.Endpoint,
+            e.P256dh,
+            e.Auth,
+            e.CreatedAt);
+
+    public static PushSubscriptionEntity ToPersistence(PushSubscription d) => new()
+    {
+        Id = d.Id.Value,
+        TenantId = d.TenantId.Value,
+        UserExternalId = d.UserExternalId,
+        Endpoint = d.Endpoint,
+        P256dh = d.P256dh,
+        Auth = d.Auth,
+        CreatedAt = d.CreatedAt
+    };
+
+    public static void Apply(PushSubscription d, PushSubscriptionEntity e)
+    {
+        e.P256dh = d.P256dh;
+        e.Auth = d.Auth;
     }
 }

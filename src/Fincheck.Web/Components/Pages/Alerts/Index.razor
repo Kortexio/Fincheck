@@ -2,13 +2,39 @@
 @attribute [Authorize]
 @rendermode InteractiveServer
 @using Fincheck.Application.Features.Alerts
+@using Fincheck.Application.Features.Push
+@using Fincheck.Infrastructure.Options
+@using Microsoft.Extensions.Options
 @inject IMediator Mediator
+@inject IJSRuntime Js
+@inject IOptions<PushOptions> PushOptions
 
 <PageTitle>Alertas</PageTitle>
 
 <h3 class="mb-3">Alertas</h3>
 
 <ResultAlert ErrorMessage="@_error" SuccessMessage="@_success" />
+
+<div class="card mb-3">
+    <div class="card-body d-flex flex-wrap align-items-center gap-2">
+        <div class="me-auto">
+            <strong>Notificações push</strong>
+            <div class="text-muted small">
+                Receba alertas críticos no dispositivo (PWA). Modo demo regista a subscrição e regista envios nos logs.
+            </div>
+        </div>
+        <button class="btn btn-outline-primary" @onclick="EnablePushAsync" disabled="@_busy">
+            <i class="bi bi-bell me-1"></i>Ativar notificações push
+        </button>
+        <button class="btn btn-outline-secondary" @onclick="DisablePushAsync" disabled="@_busy">
+            Desativar
+        </button>
+    </div>
+    @if (!string.IsNullOrEmpty(_pushStatus))
+    {
+        <div class="card-footer text-muted small">@_pushStatus</div>
+    }
+</div>
 
 <div class="row">
     <div class="col-md-4">
@@ -94,6 +120,7 @@
     private bool _busy;
     private string? _error;
     private string? _success;
+    private string? _pushStatus;
     private IReadOnlyList<AlertDto>? _alerts;
     private string _ruleName = string.Empty;
     private AlertRuleType _ruleType = AlertRuleType.BalanceBelow;
@@ -129,6 +156,85 @@
         _busy = false;
     }
 
+    private async Task EnablePushAsync()
+    {
+        _busy = true;
+        _error = null;
+        _success = null;
+        _pushStatus = null;
+
+        try
+        {
+            var vapid = PushOptions.Value.VapidPublicKey;
+            var jsResult = await Js.InvokeAsync<PwaSubscribeResult>("fincheckPwa.subscribe", vapid);
+
+            if (jsResult is null || !jsResult.Ok)
+            {
+                _pushStatus = jsResult?.Message
+                    ?? "Não foi possível ativar as notificações push.";
+                if (string.Equals(jsResult?.Reason, "no-vapid", StringComparison.OrdinalIgnoreCase))
+                    _pushStatus += " Configure Push:VapidPublicKey para subscrição real.";
+                return;
+            }
+
+            var register = await Mediator.Send(new RegisterPushSubscriptionCommand(
+                jsResult.Endpoint!,
+                jsResult.P256dh!,
+                jsResult.Auth!));
+
+            if (register.IsFailure)
+            {
+                _error = register.Error.ToString();
+                _pushStatus = "Falha ao guardar a subscrição no servidor.";
+            }
+            else
+            {
+                _success = "Notificações push ativadas.";
+                _pushStatus = "Subscrição registada. Alertas críticos serão enviados (modo demo: apenas logs).";
+            }
+        }
+        catch (JSException ex)
+        {
+            _error = "Erro de interop JS: " + ex.Message;
+            _pushStatus = "Service worker / Push API indisponível neste contexto.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task DisablePushAsync()
+    {
+        _busy = true;
+        _error = null;
+        _success = null;
+        try
+        {
+            var jsResult = await Js.InvokeAsync<PwaSubscribeResult>("fincheckPwa.unsubscribe");
+            if (jsResult?.Ok == true && !string.IsNullOrWhiteSpace(jsResult.Endpoint))
+            {
+                var result = await Mediator.Send(new UnregisterPushSubscriptionCommand(jsResult.Endpoint));
+                if (result.IsFailure)
+                    _error = result.Error.ToString();
+                else
+                    _success = "Notificações push desativadas.";
+            }
+            else
+            {
+                _pushStatus = jsResult?.Message ?? "Sem subscrição ativa no browser.";
+            }
+        }
+        catch (JSException ex)
+        {
+            _error = "Erro de interop JS: " + ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
     private static string SeverityClass(AlertSeverity s) => s switch
     {
         AlertSeverity.Critical => "text-bg-danger",
@@ -150,4 +256,14 @@
         AlertRuleType.CustomerPaymentOverdue => "Pagamento de cliente em falta",
         _ => type.ToString()
     };
+
+    private sealed class PwaSubscribeResult
+    {
+        public bool Ok { get; set; }
+        public string? Reason { get; set; }
+        public string? Message { get; set; }
+        public string? Endpoint { get; set; }
+        public string? P256dh { get; set; }
+        public string? Auth { get; set; }
+    }
 }

@@ -14,7 +14,10 @@ public sealed class Supplier : Entity
         Nif? nif,
         Iban? iban,
         int autoApproveAfterCount,
-        int approvalCountWithoutCorrection)
+        int approvalCountWithoutCorrection,
+        string? legalName = null,
+        string? sector = null,
+        string? address = null)
     {
         Id = id;
         TenantId = tenantId;
@@ -23,6 +26,9 @@ public sealed class Supplier : Entity
         Iban = iban;
         AutoApproveAfterCount = autoApproveAfterCount;
         ApprovalCountWithoutCorrection = approvalCountWithoutCorrection;
+        LegalName = legalName;
+        Sector = sector;
+        Address = address;
     }
 
     public SupplierId Id { get; }
@@ -32,6 +38,9 @@ public sealed class Supplier : Entity
     public Iban? Iban { get; private set; }
     public int AutoApproveAfterCount { get; private set; }
     public int ApprovalCountWithoutCorrection { get; private set; }
+    public string? LegalName { get; private set; }
+    public string? Sector { get; private set; }
+    public string? Address { get; private set; }
 
     public static Result<Supplier> Create(
         TenantId tenantId,
@@ -56,6 +65,34 @@ public sealed class Supplier : Entity
             approvalCountWithoutCorrection: 0);
     }
 
+    /// <summary>
+    /// Applies public company data from NIF lookup. Only non-empty values update fields.
+    /// Name is synced from LegalName only when Name is empty or still equals the previous LegalName.
+    /// </summary>
+    public void ApplyEnrichment(string? legalName, string? sector, string? address)
+    {
+        var previousLegalName = LegalName;
+
+        if (!string.IsNullOrWhiteSpace(legalName))
+            LegalName = legalName.Trim();
+
+        if (!string.IsNullOrWhiteSpace(sector))
+            Sector = sector.Trim();
+
+        if (!string.IsNullOrWhiteSpace(address))
+            Address = address.Trim();
+
+        if (string.IsNullOrWhiteSpace(LegalName))
+            return;
+
+        var nameEmpty = string.IsNullOrWhiteSpace(Name);
+        var nameMatchesOldLegal = !string.IsNullOrWhiteSpace(previousLegalName)
+            && string.Equals(Name, previousLegalName, StringComparison.OrdinalIgnoreCase);
+
+        if (nameEmpty || nameMatchesOldLegal)
+            Name = LegalName;
+    }
+
     public void MarkApprovedWithoutCorrection() => ApprovalCountWithoutCorrection++;
 
     public void ResetApprovalCount() => ApprovalCountWithoutCorrection = 0;
@@ -78,6 +115,9 @@ public sealed class Supplier : Entity
         Name = "REDACTED";
         Nif = null;
         Iban = null;
+        LegalName = null;
+        Sector = null;
+        Address = null;
     }
 
     internal static Supplier Rehydrate(
@@ -87,6 +127,10 @@ public sealed class Supplier : Entity
         Nif? nif,
         Iban? iban,
         int autoApproveAfterCount,
-        int approvalCountWithoutCorrection) =>
-        new(id, tenantId, name, nif, iban, autoApproveAfterCount, approvalCountWithoutCorrection);
+        int approvalCountWithoutCorrection,
+        string? legalName = null,
+        string? sector = null,
+        string? address = null) =>
+        new(id, tenantId, name, nif, iban, autoApproveAfterCount, approvalCountWithoutCorrection,
+            legalName, sector, address);
 }

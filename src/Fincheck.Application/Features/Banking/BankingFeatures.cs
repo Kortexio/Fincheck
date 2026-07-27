@@ -425,3 +425,149 @@ public sealed class RevokeBankConnectionCommandHandler : IRequestHandler<RevokeB
         return Result.Success();
     }
 }
+
+/// <summary>External banking provider webhook — no RequirePermission (anonymous caller).</summary>
+public sealed record ProcessBankWebhookCommand(
+    string Provider,
+    string Payload,
+    IReadOnlyDictionary<string, string> Headers) : IRequest<Result<BankWebhookResultDto>>;
+
+public sealed class ProcessBankWebhookCommandHandler
+    : IRequestHandler<ProcessBankWebhookCommand, Result<BankWebhookResultDto>>
+{
+    private readonly IBankAggregator _aggregator;
+    private readonly IBankAccountRepository _accounts;
+    private readonly IBankTransactionRepository _transactions;
+    private readonly IBankConnectionRepository _connections;
+    private readonly IClock _clock;
+    private readonly IUnitOfWork _uow;
+
+    public ProcessBankWebhookCommandHandler(
+        IBankAggregator aggregator,
+        IBankAccountRepository accounts,
+        IBankTransactionRepository transactions,
+        IBankConnectionRepository connections,
+        IClock clock,
+        IUnitOfWork uow)
+    {
+        _aggregator = aggregator;
+        _accounts = accounts;
+        _transactions = transactions;
+        _connections = connections;
+        _clock = clock;
+        _uow = uow;
+    }
+
+    public async Task<Result<BankWebhookResultDto>> Handle(
+        ProcessBankWebhookCommand request,
+        CancellationToken cancellationToken)
+    {
+        var headers = request.Headers as IDictionary<string, string>
+                      ?? new Dictionary<string, string>(request.Headers, StringComparer.OrdinalIgnoreCase);
+
+        var processed = await _aggregator.ProcessWebhookAsync(
+            request.Provider,
+            request.Payload,
+            headers,
+            cancellationToken);
+
+        if (!processed.Success
+            || processed.ConnectionId is null
+            || processed.TenantId is null
+            || processed.Sync is null)
+        {
+            return Result.Success(new BankWebhookResultDto(0, processed.Message));
+        }
+
+        var tenantId = processed.TenantId.Value;
+        var sync = processed.Sync;
+
+        var connection = await _connections.GetByIdAsync(sync.ConnectionId, tenantId, cancellationToken);
+        if (connection is not null)
+            connection.MarkSynced(_clock.UtcNow);
+
+        await PersistSyncAsync(tenantId, sync, cancellationToken);
+        await _uow.SaveChangesAsync(cancellationToken);
+
+        return Result.Success(new BankWebhookResultDto(
+            sync.Transactions.Count,
+            string.IsNullOrWhiteSpace(processed.Message)
+                ? $"Synced {sync.Transactions.Count} transaction(s)."
+                : processed.Message));
+    }
+
+    private async Task PersistSyncAsync(
+        TenantId tenantId,
+        Abstractions.Models.BankSyncResult sync,
+        CancellationToken ct)
+    {
+        var existingAccounts = (await _accounts.ListByTenantAsync(tenantId, ct)).ToList();
+        var workingAccounts = existingAccounts
+            .Where(a => a.BankConnectionId == sync.ConnectionId)
+            .ToList();
+
+        foreach (var syncedAccount in sync.Accounts)
+        {
+            var match = workingAccounts.FirstOrDefault(a =>
+                            string.Equals(a.Iban.Value, syncedAccount.Iban, StringComparison.OrdinalIgnoreCase))
+                        ?? existingAccounts.FirstOrDefault(a =>
+                            string.Equals(a.Iban.Value, syncedAccount.Iban, StringComparison.OrdinalIgnoreCase));
+
+            if (match is not null)
+            {
+                match.UpdateBalance(Money.FromSigned(syncedAccount.Balance, syncedAccount.Currency), _clock.UtcNow);
+                if (!workingAccounts.Contains(match))
+                    workingAccounts.Add(match);
+                continue;
+            }
+
+            var ibanResult = Iban.Create(syncedAccount.Iban);
+            if (ibanResult.IsFailure)
+                continue;
+
+            var balance = Money.FromSigned(syncedAccount.Balance, syncedAccount.Currency);
+            var entity = BankAccount.Create(
+                tenantId,
+                sync.ConnectionId,
+                ibanResult.Value,
+                syncedAccount.BankName,
+                syncedAccount.Currency,
+                balance);
+            entity.UpdateBalance(balance, _clock.UtcNow);
+            await _accounts.AddAsync(entity, ct);
+            workingAccounts.Add(entity);
+        }
+
+        var syncAccountIds = sync.Transactions.Select(t => t.BankAccountId).Distinct().ToList();
+        var remap = new Dictionary<BankAccountId, BankAccountId>();
+        if (workingAccounts.Count == 1)
+        {
+            foreach (var id in syncAccountIds)
+                remap[id] = workingAccounts[0].Id;
+        }
+        else
+        {
+            for (var i = 0; i < Math.Min(syncAccountIds.Count, workingAccounts.Count); i++)
+                remap[syncAccountIds[i]] = workingAccounts[i].Id;
+        }
+
+        foreach (var tx in sync.Transactions)
+        {
+            if (!remap.TryGetValue(tx.BankAccountId, out var accountId))
+            {
+                if (workingAccounts.Count == 0)
+                    continue;
+                accountId = workingAccounts[0].Id;
+            }
+
+            await _transactions.AddAsync(
+                BankTransaction.Create(
+                    tenantId,
+                    accountId,
+                    Money.FromSigned(tx.Amount, tx.Currency),
+                    tx.Description,
+                    tx.BookedAt),
+                ct);
+        }
+    }
+}
