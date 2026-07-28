@@ -1,0 +1,35 @@
+@using Fincheck.Application.Abstractions
+@using Fincheck.Domain.Enums
+@inject Fincheck.Application.Abstractions.IAuthorizationService AppAuthorization
+@inject ICurrentUser CurrentUser
+@inject ITenantContext TenantContext
+@inject Fincheck.Web.Tenancy.BlazorTenantInitializer TenantInitializer
+
+@if (_showAdmin)
+{
+    <li class="nav-header">ADMIN</li>
+    <li class="nav-item">
+        <NavLink class="nav-link" href="/admin/tenants">
+            <i class="nav-icon bi bi-buildings"></i>
+            <p>Tenants</p>
+        </NavLink>
+    </li>
+}
+
+@code {
+    private bool _showAdmin;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await TenantInitializer.EnsureAsync();
+        if (!TenantContext.HasTenant || !CurrentUser.IsAuthenticated)
+            return;
+
+        var decision = await AppAuthorization.EvaluateAsync(
+            new AccessRequest(
+                Permission.AdminPanel,
+                TenantContext.TenantId,
+                CurrentUser.ExternalId));
+        _showAdmin = decision.IsPermitted;
+    }
+}

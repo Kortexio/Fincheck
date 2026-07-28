@@ -10,7 +10,15 @@ public sealed record TenantDto(
     SubscriptionPlan Plan,
     string Status,
     DateTimeOffset CreatedAt,
-    string? IngestionEmail = null);
+    string? IngestionEmail = null,
+    string? LegalName = null,
+    string? Nif = null,
+    string? AddressLine = null,
+    string? City = null,
+    string? PostalCode = null,
+    string? Country = null,
+    string? Phone = null,
+    string? ContactEmail = null);
 
 public sealed record MembershipDto(
     Guid Id,
@@ -26,7 +34,8 @@ public sealed record BankAccountDto(
     string BankName,
     string Currency,
     decimal Balance,
-    DateTimeOffset? LastSyncedAt);
+    DateTimeOffset? LastSyncedAt,
+    string? Swift = null);
 
 public sealed record BankTransactionDto(
     Guid Id,
@@ -124,7 +133,10 @@ public sealed record InsightDto(
     string Body,
     DateTimeOffset GeneratedAt,
     DateOnly PeriodStart,
-    DateOnly PeriodEnd);
+    DateOnly PeriodEnd,
+    decimal Confidence = 70m,
+    AiInsightStatus Status = AiInsightStatus.Active,
+    string? FactsJson = null);
 
 public sealed record AlertDto(
     Guid Id,
@@ -181,6 +193,18 @@ public sealed record InflowsOutflowsDto(
     decimal Net,
     string Currency);
 
+public sealed record CompanyProfileDto(
+    string Name,
+    string? LegalName,
+    string? Nif,
+    string? AddressLine,
+    string? City,
+    string? PostalCode,
+    string? Country,
+    string? Phone,
+    string? ContactEmail,
+    bool IsComplete);
+
 public sealed record DashboardSummaryDto(
     decimal TotalBalance,
     string Currency,
@@ -190,7 +214,8 @@ public sealed record DashboardSummaryDto(
     int UncategorizedTransactions,
     decimal Forecast30Days,
     decimal? ConvertedTotalEur = null,
-    bool HasMixedCurrencies = false);
+    bool HasMixedCurrencies = false,
+    CompanyProfileDto? Company = null);
 
 public sealed record ExecutiveExpenseCategoryDto(string Name, decimal Amount);
 

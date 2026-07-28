@@ -1,20 +1,37 @@
 @page "/invoices/payable"
 @attribute [Authorize]
-@rendermode InteractiveServer
+@rendermode FincheckRenderMode.NoPrerender
+@using Fincheck.Application.Abstractions
 @using Fincheck.Application.Features.Invoices
 @using Fincheck.Domain.Enums
 @inject IMediator Mediator
+@inject IClock Clock
 
 <PageTitle>Contas a Pagar</PageTitle>
 
-<div class="d-flex justify-content-between align-items-center mb-3">
-    <h3 class="mb-0">Contas a Pagar</h3>
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <h3 class="mb-0">A pagar</h3>
     <button class="btn btn-outline-primary" @onclick="LoadSuggestions" disabled="@_busy">
         Sugerir reconciliações
     </button>
 </div>
 
 <ResultAlert ErrorMessage="@_error" SuccessMessage="@_success" />
+
+<div class="card mb-3">
+    <div class="card-body">
+        <div class="btn-group" role="group">
+            <button type="button" class="btn @FilterBtn("all")" @onclick="@(() => SetFilter("all"))">Todas</button>
+            <button type="button" class="btn @FilterBtn("today")" @onclick="@(() => SetFilter("today"))">Hoje</button>
+            <button type="button" class="btn @FilterBtn("week")" @onclick="@(() => SetFilter("week"))">7 dias</button>
+            <button type="button" class="btn @FilterBtn("overdue")" @onclick="@(() => SetFilter("overdue"))">Atrasadas</button>
+        </div>
+        @if (_filtered is not null)
+        {
+            <span class="ms-3 text-muted">@_filtered.Count fatura(s) · @_filtered.Sum(i => i.Total).ToString("N2") EUR</span>
+        }
+    </div>
+</div>
 
 @if (_loading)
 {
@@ -27,9 +44,9 @@ else
             <h3 class="card-title">Faturas aprovadas por pagar</h3>
         </div>
         <div class="card-body p-0">
-            @if (_items is null || _items.Count == 0)
+            @if (_filtered is null || _filtered.Count == 0)
             {
-                <EmptyState Message="Não há contas a pagar neste momento." Icon="bi-cash-stack" />
+                <EmptyState Message="Não há faturas neste filtro." Icon="bi-cash-stack" />
             }
             else
             {
@@ -44,16 +61,17 @@ else
                         </tr>
                     </thead>
                     <tbody>
-                        @foreach (var inv in _items)
+                        @foreach (var inv in _filtered)
                         {
-                            var isOverdue = inv.Status == InvoiceStatus.Overdue;
-                            <tr class="@(isOverdue ? "table-danger" : null)">
+                            var isOverdue = inv.Status == InvoiceStatus.Overdue || inv.DueDate < Clock.Today;
+                            var isDueToday = inv.DueDate == Clock.Today;
+                            <tr class="@(isOverdue ? "table-danger" : isDueToday ? "table-warning" : null)">
                                 <td>@(inv.SupplierName ?? inv.SupplierId.ToString()[..8] + "…")</td>
                                 <td>@inv.DueDate.ToString("d")</td>
                                 <td class="text-end">@inv.Total.ToString("N2") @inv.Currency</td>
                                 <td>
-                                    <span class="badge @(isOverdue ? "text-bg-danger" : "text-bg-info")">
-                                        @inv.Status
+                                    <span class="badge @(isOverdue ? "text-bg-danger" : isDueToday ? "text-bg-warning" : "text-bg-info")">
+                                        @(isOverdue ? "Atrasada" : isDueToday ? "Vence hoje" : inv.Status.ToString())
                                     </span>
                                 </td>
                                 <td>
@@ -100,7 +118,7 @@ else
                                     <td>@s.Reason</td>
                                     <td class="text-end">
                                         <button class="btn btn-sm btn-success" @onclick="() => Confirm(s)" disabled="@_busy">
-                                            Confirmar
+                                            Confirmar pagamento
                                         </button>
                                     </td>
                                 </tr>
@@ -116,9 +134,11 @@ else
 @code {
     private bool _loading = true;
     private bool _busy;
+    private string _filter = "all";
     private string? _error;
     private string? _success;
     private IReadOnlyList<InvoiceDto>? _items;
+    private IReadOnlyList<InvoiceDto>? _filtered;
     private IReadOnlyList<ReconciliationSuggestionDto>? _suggestions;
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
@@ -130,9 +150,39 @@ else
         if (result.IsFailure)
             _error = result.Error.ToString();
         else
+        {
             _items = result.Value;
+            ApplyFilter();
+        }
         _loading = false;
     }
+
+    private void SetFilter(string filter)
+    {
+        _filter = filter;
+        ApplyFilter();
+    }
+
+    private void ApplyFilter()
+    {
+        if (_items is null)
+        {
+            _filtered = null;
+            return;
+        }
+
+        var today = Clock.Today;
+        _filtered = _filter switch
+        {
+            "today" => _items.Where(i => i.DueDate == today).ToList(),
+            "week" => _items.Where(i => i.DueDate >= today && i.DueDate <= today.AddDays(7)).ToList(),
+            "overdue" => _items.Where(i => i.DueDate < today || i.Status == InvoiceStatus.Overdue).ToList(),
+            _ => _items
+        };
+    }
+
+    private string FilterBtn(string key) =>
+        _filter == key ? "btn-primary" : "btn-outline-secondary";
 
     private async Task LoadSuggestions()
     {
@@ -155,7 +205,7 @@ else
             _error = result.Error.ToString();
         else
         {
-            _success = "Reconciliação confirmada.";
+            _success = "Pagamento confirmado (fatura marcada como paga).";
             await LoadAsync();
             await LoadSuggestions();
         }

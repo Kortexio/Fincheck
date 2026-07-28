@@ -14,7 +14,9 @@ public sealed class BankAccount : Entity
         string bankName,
         Currency currency,
         Money balance,
-        DateTimeOffset? lastSyncedAt)
+        DateTimeOffset? lastSyncedAt,
+        SwiftCode? swift,
+        string? externalAccountId)
     {
         Id = id;
         TenantId = tenantId;
@@ -24,12 +26,16 @@ public sealed class BankAccount : Entity
         Currency = currency;
         Balance = balance;
         LastSyncedAt = lastSyncedAt;
+        Swift = swift;
+        ExternalAccountId = externalAccountId;
     }
 
     public BankAccountId Id { get; }
     public TenantId TenantId { get; }
     public BankConnectionId BankConnectionId { get; }
     public Iban Iban { get; private set; }
+    public SwiftCode? Swift { get; private set; }
+    public string? ExternalAccountId { get; private set; }
     public string BankName { get; private set; }
     public Currency Currency { get; }
     public Money Balance { get; private set; }
@@ -41,7 +47,9 @@ public sealed class BankAccount : Entity
         Iban iban,
         string bankName,
         Currency currency,
-        Money? balance = null)
+        Money? balance = null,
+        SwiftCode? swift = null,
+        string? externalAccountId = null)
     {
         return new BankAccount(
             BankAccountId.New(),
@@ -51,7 +59,9 @@ public sealed class BankAccount : Entity
             bankName.Trim(),
             currency,
             balance ?? Money.Zero(currency),
-            lastSyncedAt: null);
+            lastSyncedAt: null,
+            swift,
+            string.IsNullOrWhiteSpace(externalAccountId) ? null : externalAccountId.Trim());
     }
 
     public void UpdateBalance(Money balance, DateTimeOffset syncedAt)
@@ -59,6 +69,20 @@ public sealed class BankAccount : Entity
         Balance = balance;
         LastSyncedAt = syncedAt;
     }
+
+    public void UpdateDetails(string bankName, Iban iban, decimal balanceAmount)
+    {
+        BankName = bankName.Trim();
+        Iban = iban;
+        Balance = Money.FromSigned(balanceAmount, Currency);
+    }
+
+    public void SetSwift(SwiftCode? swift) => Swift = swift;
+
+    public void SetExternalAccountId(string? externalAccountId) =>
+        ExternalAccountId = string.IsNullOrWhiteSpace(externalAccountId)
+            ? ExternalAccountId
+            : externalAccountId.Trim();
 
     internal static BankAccount Rehydrate(
         BankAccountId id,
@@ -68,6 +92,8 @@ public sealed class BankAccount : Entity
         string bankName,
         Currency currency,
         Money balance,
-        DateTimeOffset? lastSyncedAt) =>
-        new(id, tenantId, bankConnectionId, iban, bankName, currency, balance, lastSyncedAt);
+        DateTimeOffset? lastSyncedAt,
+        SwiftCode? swift = null,
+        string? externalAccountId = null) =>
+        new(id, tenantId, bankConnectionId, iban, bankName, currency, balance, lastSyncedAt, swift, externalAccountId);
 }

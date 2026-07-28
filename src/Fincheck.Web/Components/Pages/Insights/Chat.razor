@@ -1,6 +1,6 @@
 @page "/insights/chat"
 @attribute [Authorize]
-@rendermode InteractiveServer
+@rendermode FincheckRenderMode.NoPrerender
 @using Fincheck.Application.Features.Insights
 @inject IMediator Mediator
 
@@ -47,10 +47,19 @@
 }
 
 @code {
+    [SupplyParameterFromQuery(Name = "q")]
+    public string? QuestionFromQuery { get; set; }
+
     private bool _busy;
     private string? _error;
     private string _question = string.Empty;
     private readonly List<(bool IsUser, string Text)> _messages = [];
+
+    protected override void OnInitialized()
+    {
+        if (!string.IsNullOrWhiteSpace(QuestionFromQuery))
+            _question = QuestionFromQuery;
+    }
 
     private async Task OnKeyDown(KeyboardEventArgs e)
     {

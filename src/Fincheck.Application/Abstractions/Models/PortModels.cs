@@ -43,21 +43,91 @@ public sealed record NormalizedInvoice(
     ConfidenceScore Confidence,
     IReadOnlyList<ExtractedLineItem>? LineItems = null);
 
+public sealed record ExtractedBankStatementLine(
+    DateOnly Date,
+    string Description,
+    decimal Amount,
+    decimal? Balance = null,
+    bool Suspect = false);
+
+/// <summary>
+/// Structured bank statement extraction. Header fields (IBAN, holder, NIF…) come from the
+/// statement title block; <see cref="Lines"/> are the movements.
+/// </summary>
+public sealed record ExtractedBankStatement(
+    string? AccountHint,
+    string? BankName,
+    string? CurrencyCode,
+    decimal Confidence,
+    IReadOnlyList<ExtractedBankStatementLine> Lines,
+    string? Iban = null,
+    string? AccountHolderName = null,
+    string? HolderNif = null,
+    string? AddressLine = null,
+    string? City = null,
+    string? PostalCode = null,
+    string? Country = null,
+    decimal? ClosingBalance = null,
+    string? Swift = null,
+    string? LineSource = null,
+    decimal? BalanceContinuity = null,
+    decimal? HeaderCompleteness = null,
+    decimal? LineAgreement = null);
+
 public sealed record FinancialBriefing(
     string Title,
     string Summary,
     DateOnly PeriodStart,
     DateOnly PeriodEnd,
-    IReadOnlyList<string> Highlights);
+    IReadOnlyList<string> Highlights,
+    decimal Confidence = 70m,
+    string? FactsJson = null);
 
 public sealed record AnomalyDetectionResult(
     BankTransactionId TransactionId,
     string Reason,
-    decimal Confidence);
+    decimal Confidence,
+    string? Description = null,
+    decimal? Amount = null,
+    decimal? Average30d = null);
 
 public sealed record ExpenseAnalysisResult(
     string Title,
     string Summary,
+    IReadOnlyList<CategoryExpenseShare> TopCategories,
+    decimal Confidence = 70m,
+    string? FactsJson = null);
+
+public sealed record WeeklyBriefingFacts(
+    DateOnly PeriodStart,
+    DateOnly PeriodEnd,
+    decimal Income,
+    decimal Expenses,
+    decimal Net,
+    int TransactionCount,
+    decimal TotalBalance,
+    int PendingInvoiceCount,
+    decimal PendingInvoiceTotal,
+    IReadOnlyList<CategoryExpenseShare> TopExpenseCategories);
+
+public sealed record AnomalyFactsItem(
+    Guid TransactionId,
+    string Description,
+    decimal Amount,
+    decimal Average30d,
+    decimal Ratio,
+    string Reason);
+
+public sealed record AnomalyFacts(
+    DateOnly PeriodStart,
+    DateOnly PeriodEnd,
+    decimal AverageOutflow30d,
+    IReadOnlyList<AnomalyFactsItem> Items);
+
+public sealed record ExpenseAnalysisFacts(
+    DateOnly PeriodStart,
+    DateOnly PeriodEnd,
+    decimal TotalExpenses,
     IReadOnlyList<CategoryExpenseShare> TopCategories);
 
 public sealed record CategoryExpenseShare(
@@ -170,7 +240,8 @@ public sealed record BankSyncResult(
     BankConnectionId ConnectionId,
     IReadOnlyList<SyncedAccount> Accounts,
     IReadOnlyList<SyncedTransaction> Transactions,
-    string? ExternalSessionId = null);
+    string? ExternalSessionId = null,
+    bool RequiresReauth = false);
 
 public sealed record BankWebhookProcessResult(
     BankConnectionId? ConnectionId,

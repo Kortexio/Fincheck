@@ -36,7 +36,7 @@
                                 <li><a class="dropdown-item" href="/settings"><i class="bi bi-sliders me-2"></i>Definições</a></li>
                                 <li><hr class="dropdown-divider" /></li>
                                 <li>
-                                    <form action="Account/Logout" method="post">
+                                    <form action="/Account/Logout" method="post">
                                         <AntiforgeryToken />
                                         <input type="hidden" name="ReturnUrl" value="@_currentUrl" />
                                         <button type="submit" class="dropdown-item">
@@ -62,17 +62,8 @@
             </aside>
 
             <main class="app-main">
-                <div class="app-content-header">
-                    <div class="container-fluid">
-                        <div class="row mb-2">
-                            <div class="col-sm-6">
-                                <h3 class="mb-0">Fincheck PME</h3>
-                            </div>
-                        </div>
-                    </div>
-                </div>
                 <div class="app-content">
-                    <div class="container-fluid">
+                    <div class="container-fluid py-3">
                         @Body
                     </div>
                 </div>
@@ -107,16 +98,19 @@
 @code {
     private string? _currentUrl;
 
+    private string CurrentPath =>
+        "/" + NavigationManager.ToBaseRelativePath(NavigationManager.Uri).TrimStart('/');
+
     protected override async Task OnInitializedAsync()
     {
-        _currentUrl = NavigationManager.ToBaseRelativePath(NavigationManager.Uri);
+        _currentUrl = CurrentPath;
         NavigationManager.LocationChanged += OnLocationChanged;
         await TenantInitializer.EnsureAsync();
     }
 
     private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
     {
-        _currentUrl = NavigationManager.ToBaseRelativePath(e.Location);
+        _currentUrl = "/" + NavigationManager.ToBaseRelativePath(e.Location).TrimStart('/');
         StateHasChanged();
     }
 

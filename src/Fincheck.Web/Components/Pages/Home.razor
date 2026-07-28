@@ -22,8 +22,8 @@ else
                 Gestão financeira inteligente para PMEs — cash flow, faturas e insights com IA.
             </p>
             <div class="d-grid gap-2">
-                <a class="btn btn-primary btn-lg" href="Account/Login">Entrar</a>
-                <a class="btn btn-outline-secondary" href="Account/Register">Registar</a>
+                <a class="btn btn-primary btn-lg" href="/Account/Login">Entrar</a>
+                <a class="btn btn-outline-secondary" href="/Account/Register">Registar</a>
             </div>
         </div>
     </div>
@@ -40,6 +40,6 @@ else
         _checking = false;
 
         if (_isAuthenticated)
-            Navigation.NavigateTo("/dashboard", forceLoad: false);
+            Navigation.NavigateTo("/dashboard", forceLoad: true);
     }
 }

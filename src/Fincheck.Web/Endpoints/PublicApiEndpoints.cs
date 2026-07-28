@@ -15,7 +15,8 @@ public static class PublicApiEndpoints
             .RequireAuthorization(new AuthorizeAttribute
             {
                 AuthenticationSchemes = ApiKeyAuthenticationHandler.SchemeName
-            });
+            })
+            .DisableAntiforgery();
 
         api.MapGet("/health", (ITenantContext tenantContext) =>
         {

@@ -20,6 +20,7 @@ public sealed class FincheckDbContext : IdentityDbContext<ApplicationUser>
     }
 
     public DbSet<TenantEntity> Tenants => Set<TenantEntity>();
+    public DbSet<CompanyEntity> Companies => Set<CompanyEntity>();
     public DbSet<MembershipEntity> Memberships => Set<MembershipEntity>();
     public new DbSet<RoleEntity> Roles => Set<RoleEntity>();
     public DbSet<RolePermissionEntity> RolePermissions => Set<RolePermissionEntity>();

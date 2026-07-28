@@ -12,7 +12,7 @@ using MediatR;
 
 namespace Fincheck.Application.Features.Insights;
 
-[RequirePermission(Permission.ViewInsights)]
+[RequirePermission(Permission.GenerateInsights)]
 public sealed record DetectSeasonalityCommand : IRequest<Result<Guid>>;
 
 public sealed class DetectSeasonalityCommandHandler : IRequestHandler<DetectSeasonalityCommand, Result<Guid>>

@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Fincheck.Application.DependencyInjection;
 using Fincheck.Infrastructure;
@@ -15,6 +16,20 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
+builder.Services.Configure<Microsoft.AspNetCore.Components.Server.CircuitOptions>(options =>
+{
+    options.DetailedErrors = builder.Environment.IsDevelopment();
+    options.DisconnectedCircuitRetentionPeriod = TimeSpan.FromMinutes(3);
+    options.JSInteropDefaultCallTimeout = TimeSpan.FromSeconds(60);
+});
+
+// Persist DP keys so auth cookies survive process restarts (avoids phantom "logged in" UI then Login?ReturnUrl=...).
+var keysPath = Path.Combine(builder.Environment.ContentRootPath, "Data", "dp-keys");
+Directory.CreateDirectory(keysPath);
+builder.Services.AddDataProtection()
+    .PersistKeysToFileSystem(new DirectoryInfo(keysPath))
+    .SetApplicationName("Fincheck.Web");
+
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddScoped<IdentityUserAccessor>();
 builder.Services.AddScoped<IdentityRedirectManager>();
@@ -28,7 +43,42 @@ var authenticationBuilder = builder.Services.AddAuthentication(options =>
 authenticationBuilder.AddIdentityCookies();
 authenticationBuilder.AddFincheckApiKeyAuthentication();
 
+builder.Services.ConfigureApplicationCookie(options =>
+{
+    options.LoginPath = "/Account/Login";
+    options.AccessDeniedPath = "/Account/AccessDenied";
+    options.ReturnUrlParameter = "ReturnUrl";
+    options.Cookie.Name = ".AspNetCore.Identity.Application";
+    options.Cookie.HttpOnly = true;
+    options.Cookie.IsEssential = true;
+    options.Cookie.SameSite = SameSiteMode.Lax;
+    // HTTP dev: do not require Secure-only cookies or the browser drops them.
+    options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+    options.ExpireTimeSpan = TimeSpan.FromHours(12);
+    options.SlidingExpiration = true;
+    options.Events.OnRedirectToLogin = context =>
+    {
+        // API callers get 401; browser navigations keep the Identity login redirect.
+        if (context.Request.Path.StartsWithSegments("/api"))
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return Task.CompletedTask;
+        }
+
+        context.Response.Redirect(context.RedirectUri);
+        return Task.CompletedTask;
+    };
+});
+
 builder.Services.AddAuthorization();
+builder.Services.AddAntiforgery(options =>
+{
+    // Keep antiforgery cookies usable over HTTP in Development and HTTPS in Production.
+    options.Cookie.HttpOnly = true;
+    options.Cookie.IsEssential = true;
+    options.Cookie.SameSite = SameSiteMode.Lax;
+    options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+});
 builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 
 builder.Configuration["ContentRoot"] = builder.Environment.ContentRootPath;
@@ -74,13 +124,29 @@ else
 {
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
     app.UseHsts();
+    app.UseHttpsRedirection();
 }
 
-app.UseHttpsRedirection();
-app.UseAntiforgery();
+// Auth must run before antiforgery so Identity cookies are available to Blazor/components.
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseAntiforgery();
 app.UseMiddleware<TenantResolutionMiddleware>();
+
+// Canonicalize bare host URLs (http://host:port → http://host:port/) so <base href="/"> and
+// root-relative navigation resolve the same way in all browsers.
+app.Use(async (context, next) =>
+{
+    if (HttpMethods.IsGet(context.Request.Method)
+        && context.Request.Path == PathString.Empty)
+    {
+        var qs = context.Request.QueryString.HasValue ? context.Request.QueryString.Value : string.Empty;
+        context.Response.Redirect(context.Request.PathBase + "/" + qs, permanent: false);
+        return;
+    }
+
+    await next();
+});
 
 app.MapStaticAssets();
 app.MapRazorComponents<App>()

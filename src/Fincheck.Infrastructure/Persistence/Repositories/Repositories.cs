@@ -39,6 +39,28 @@ public sealed class TenantRepository : ITenantRepository, IChangeSync
     }
 }
 
+public sealed class CompanyRepository : ICompanyRepository, IChangeSync
+{
+    private readonly FincheckDbContext _db;
+    private readonly EntityTracker _tracker = new();
+
+    public CompanyRepository(FincheckDbContext db) => _db = db;
+
+    public void SyncChanges() => _tracker.SyncChanges();
+
+    public async Task<Company?> GetByTenantAsync(TenantId tenantId, CancellationToken ct = default)
+    {
+        var row = await _db.Companies.FirstOrDefaultAsync(x => x.TenantId == tenantId.Value, ct);
+        if (row is null) return null;
+        var domain = DomainMappers.ToDomain(row);
+        _tracker.Track(() => DomainMappers.Apply(domain, row));
+        return domain;
+    }
+
+    public async Task AddAsync(Company company, CancellationToken ct = default) =>
+        await _db.Companies.AddAsync(DomainMappers.ToPersistence(company), ct);
+}
+
 public sealed class MembershipRepository : IMembershipRepository, IChangeSync
 {
     private readonly FincheckDbContext _db;
@@ -208,6 +230,34 @@ public sealed class BankAccountRepository : IBankAccountRepository, IChangeSync
     public async Task AddRangeAsync(IEnumerable<BankAccount> accounts, CancellationToken ct = default) =>
         await _db.BankAccounts.AddRangeAsync(accounts.Select(DomainMappers.ToPersistence), ct);
 
+    public async Task DeleteAsync(BankAccountId id, TenantId tenantId, CancellationToken ct = default)
+    {
+        // Clear invoice matches pointing at this account's transactions, then txs, then account.
+        var txIds = await _db.BankTransactions
+            .Where(t => t.TenantId == tenantId.Value && t.BankAccountId == id.Value)
+            .Select(t => t.Id)
+            .ToListAsync(ct);
+
+        if (txIds.Count > 0)
+        {
+            await _db.Invoices
+                .Where(i => i.TenantId == tenantId.Value
+                            && i.MatchedBankTransactionId != null
+                            && txIds.Contains(i.MatchedBankTransactionId.Value))
+                .ExecuteUpdateAsync(
+                    s => s.SetProperty(i => i.MatchedBankTransactionId, (Guid?)null),
+                    ct);
+
+            await _db.BankTransactions
+                .Where(t => t.TenantId == tenantId.Value && t.BankAccountId == id.Value)
+                .ExecuteDeleteAsync(ct);
+        }
+
+        await _db.BankAccounts
+            .Where(a => a.Id == id.Value && a.TenantId == tenantId.Value)
+            .ExecuteDeleteAsync(ct);
+    }
+
     private BankAccount? Track(BankAccountEntity? row)
     {
         if (row is null) return null;
@@ -268,6 +318,9 @@ public sealed class BankTransactionRepository : IBankTransactionRepository, ICha
 
         if (filter.CategoryId is not null)
             q = q.Where(x => x.CategoryId == filter.CategoryId.Value.Value);
+
+        if (filter.AnomaliesOnly == true)
+            q = q.Where(x => x.IsAnomaly);
 
         if (!string.IsNullOrWhiteSpace(filter.Search))
         {
@@ -550,6 +603,17 @@ public sealed class DocumentRepository : IDocumentRepository, IChangeSync
         return Track(row);
     }
 
+    public Task<bool> ExistsByContentHashAsync(TenantId tenantId, string contentHash, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(contentHash))
+            return Task.FromResult(false);
+
+        var hash = contentHash.Trim().ToLowerInvariant();
+        return _db.Documents.AsNoTracking().AnyAsync(
+            x => x.TenantId == tenantId.Value && x.ContentHash == hash,
+            ct);
+    }
+
     public async Task<IReadOnlyList<Document>> ListPendingReviewAsync(TenantId tenantId, CancellationToken ct = default)
     {
         var status = (int)DocumentStatus.NeedsReview;
@@ -569,24 +633,33 @@ public sealed class DocumentRepository : IDocumentRepository, IChangeSync
     }
 }
 
-public sealed class AiInsightRepository : IAiInsightRepository
+public sealed class AiInsightRepository : IAiInsightRepository, IChangeSync
 {
     private readonly FincheckDbContext _db;
+    private readonly EntityTracker _tracker = new();
 
     public AiInsightRepository(FincheckDbContext db) => _db = db;
 
+    public void SyncChanges() => _tracker.SyncChanges();
+
     public async Task<AiInsight?> GetByIdAsync(AiInsightId id, TenantId tenantId, CancellationToken ct = default)
     {
-        var row = await _db.AiInsights.AsNoTracking()
+        var row = await _db.AiInsights
             .FirstOrDefaultAsync(x => x.Id == id.Value && x.TenantId == tenantId.Value, ct);
-        return row is null ? null : DomainMappers.ToDomain(row);
+        return Track(row);
     }
 
-    public async Task<IReadOnlyList<AiInsight>> ListAsync(TenantId tenantId, AiInsightType? type, CancellationToken ct = default)
+    public async Task<IReadOnlyList<AiInsight>> ListAsync(
+        TenantId tenantId,
+        AiInsightType? type = null,
+        bool includeDismissed = false,
+        CancellationToken ct = default)
     {
         var q = _db.AiInsights.AsNoTracking().Where(x => x.TenantId == tenantId.Value);
         if (type is not null)
             q = q.Where(x => x.Type == (int)type.Value);
+        if (!includeDismissed)
+            q = q.Where(x => x.Status == (int)AiInsightStatus.Active);
 
         var rows = (await q.ToListAsync(ct))
             .OrderByDescending(x => x.GeneratedAt)
@@ -596,6 +669,15 @@ public sealed class AiInsightRepository : IAiInsightRepository
 
     public async Task AddAsync(AiInsight insight, CancellationToken ct = default) =>
         await _db.AiInsights.AddAsync(DomainMappers.ToPersistence(insight), ct);
+
+    private AiInsight? Track(AiInsightEntity? row)
+    {
+        if (row is null)
+            return null;
+        var domain = DomainMappers.ToDomain(row);
+        _tracker.Track(() => DomainMappers.Apply(domain, row));
+        return domain;
+    }
 }
 
 public sealed class AlertRuleRepository : IAlertRuleRepository, IChangeSync

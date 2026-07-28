@@ -42,9 +42,16 @@ public sealed class BankConnection
 
     public void MarkExpired() => Status = BankConnectionStatus.Expired;
 
+    public void MarkRequiresReauth() => Status = BankConnectionStatus.RequiresReauth;
+
     public void MarkRevoked() => Status = BankConnectionStatus.Revoked;
 
     public void MarkSynced(DateTimeOffset at) => LastSyncedAt = at;
+
+    public void SetExternalConnectionId(string externalConnectionId) =>
+        ExternalConnectionId = string.IsNullOrWhiteSpace(externalConnectionId)
+            ? ExternalConnectionId
+            : externalConnectionId.Trim();
 }
 
 public interface IBankConnectionRepository

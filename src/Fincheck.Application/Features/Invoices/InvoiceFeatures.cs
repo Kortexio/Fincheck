@@ -149,6 +149,9 @@ public sealed class ApproveInvoiceCommandHandler : IRequestHandler<ApproveInvoic
         if (result.IsFailure)
             return result;
 
+        var supplier = await _suppliers.GetByIdAsync(invoice.SupplierId, _tenantContext.TenantId, cancellationToken);
+        supplier?.MarkApprovedWithoutCorrection();
+
         await _uow.SaveChangesAsync(cancellationToken);
 
         var reason = nifWarning is null
@@ -229,6 +232,7 @@ public sealed class ApproveInvoicesBatchCommandHandler : IRequestHandler<Approve
             if (result.IsFailure)
                 continue;
 
+            supplier?.MarkApprovedWithoutCorrection();
             approved++;
             await _audit.WriteAsync(
                 "ApproveInvoice",
@@ -414,15 +418,30 @@ public sealed class UpdateInvoiceReviewCommandHandler : IRequestHandler<UpdateIn
         if (money.IsFailure)
             return Result.Failure(money.Error);
 
+        var corrected = request.Total != invoice.Total.Amount
+                        || request.DueDate != invoice.DueDate
+                        || (supplierId is not null && supplierId != invoice.SupplierId);
+
         var update = invoice.UpdatePendingFields(money.Value, request.DueDate, supplierId);
         if (update.IsFailure)
             return update;
+
+        var supplier = await _suppliers.GetByIdAsync(
+            supplierId ?? invoice.SupplierId,
+            _tenantContext.TenantId,
+            cancellationToken);
+
+        if (corrected)
+            supplier?.ResetApprovalCount();
 
         if (request.Approve)
         {
             var approve = invoice.Approve();
             if (approve.IsFailure)
                 return approve;
+
+            if (!corrected)
+                supplier?.MarkApprovedWithoutCorrection();
 
             await _audit.WriteAsync(
                 "ApproveInvoice",
@@ -518,13 +537,21 @@ public sealed class GetAccountsPayableQueryHandler : IRequestHandler<GetAccounts
 [RequirePermission(Permission.ManageDocuments)]
 public sealed record ProcessEmailIngestionCommand : IRequest<Result<int>>;
 
-public sealed class ProcessEmailIngestionCommandHandler : IRequestHandler<ProcessEmailIngestionCommand, Result<int>>
+/// <summary>Background job entry — tenant must already be set; filters emails by schema.</summary>
+public sealed record SystemProcessEmailIngestionCommand(string SchemaName) : IRequest<Result<int>>;
+
+public sealed class ProcessEmailIngestionCommandHandler
+    : IRequestHandler<ProcessEmailIngestionCommand, Result<int>>,
+      IRequestHandler<SystemProcessEmailIngestionCommand, Result<int>>
 {
+    private const decimal AutoApproveConfidenceThreshold = 85m;
+
     private readonly IEmailConnector _emailConnector;
     private readonly IPdfTextExtractor _pdfExtractor;
     private readonly IDocumentParser _parser;
     private readonly IDocumentNormalizer _normalizer;
     private readonly IReviewQueue _reviewQueue;
+    private readonly IDocumentBlobStore _blobs;
     private readonly ISupplierRepository _suppliers;
     private readonly IInvoiceRepository _invoices;
     private readonly IDocumentRepository _documents;
@@ -538,6 +565,7 @@ public sealed class ProcessEmailIngestionCommandHandler : IRequestHandler<Proces
         IDocumentParser parser,
         IDocumentNormalizer normalizer,
         IReviewQueue reviewQueue,
+        IDocumentBlobStore blobs,
         ISupplierRepository suppliers,
         IInvoiceRepository invoices,
         IDocumentRepository documents,
@@ -550,6 +578,7 @@ public sealed class ProcessEmailIngestionCommandHandler : IRequestHandler<Proces
         _parser = parser;
         _normalizer = normalizer;
         _reviewQueue = reviewQueue;
+        _blobs = blobs;
         _suppliers = suppliers;
         _invoices = invoices;
         _documents = documents;
@@ -558,7 +587,13 @@ public sealed class ProcessEmailIngestionCommandHandler : IRequestHandler<Proces
         _uow = uow;
     }
 
-    public async Task<Result<int>> Handle(ProcessEmailIngestionCommand request, CancellationToken cancellationToken)
+    public Task<Result<int>> Handle(ProcessEmailIngestionCommand request, CancellationToken cancellationToken) =>
+        ProcessAsync(schemaFilter: null, cancellationToken);
+
+    public Task<Result<int>> Handle(SystemProcessEmailIngestionCommand request, CancellationToken cancellationToken) =>
+        ProcessAsync(request.SchemaName, cancellationToken);
+
+    private async Task<Result<int>> ProcessAsync(string? schemaFilter, CancellationToken cancellationToken)
     {
         if (!_tenantContext.HasTenant)
             return Result.Failure<int>(ApplicationErrors.Common.TenantRequired);
@@ -568,6 +603,9 @@ public sealed class ProcessEmailIngestionCommandHandler : IRequestHandler<Proces
 
         foreach (var email in emails)
         {
+            if (!string.IsNullOrWhiteSpace(schemaFilter) && !EmailMatchesTenant(email, schemaFilter))
+                continue;
+
             if (await _ingestionLogs.ExistsByMessageIdAsync(_tenantContext.TenantId, email.MessageId, cancellationToken))
                 continue;
 
@@ -580,6 +618,11 @@ public sealed class ProcessEmailIngestionCommandHandler : IRequestHandler<Proces
                              a.ContentType.Contains("pdf", StringComparison.OrdinalIgnoreCase) ||
                              a.FileName.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)))
                 {
+                    var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(attachment.Content))
+                        .ToLowerInvariant();
+                    if (await _documents.ExistsByContentHashAsync(_tenantContext.TenantId, hash, cancellationToken))
+                        continue;
+
                     var text = await _pdfExtractor.ExtractTextAsync(attachment.Content, cancellationToken);
                     var extracted = await _parser.ParseAsync(text, cancellationToken);
                     var normalized = await _normalizer.NormalizeAsync(extracted, cancellationToken);
@@ -606,14 +649,42 @@ public sealed class ProcessEmailIngestionCommandHandler : IRequestHandler<Proces
                         confidence.IsSuccess ? confidence.Value : null,
                         email.MessageId);
 
+                    var stored = await _blobs.SaveAsync(
+                        _tenantContext.TenantId,
+                        document.Id,
+                        attachment.FileName,
+                        attachment.Content,
+                        cancellationToken);
+                    document.SetStoredFile(stored.StoragePath, stored.ContentHash);
                     document.MarkExtracted(normalized.Confidence);
                     document.SetExtractionJson(ListPendingReviewQueryHandler.SerializeLineItems(extracted.LineItems));
-                    document.MarkNeedsReview();
-                    document.LinkToInvoice(invoice.Id);
+
+                    var autoApprove = supplier.ShouldAutoApprove()
+                                      && normalized.Confidence.Value >= AutoApproveConfidenceThreshold;
+                    if (autoApprove)
+                    {
+                        var approved = invoice.Approve();
+                        if (approved.IsSuccess)
+                        {
+                            document.LinkToInvoice(invoice.Id);
+                            supplier.MarkApprovedWithoutCorrection();
+                        }
+                        else
+                        {
+                            document.MarkNeedsReview();
+                            document.LinkToInvoice(invoice.Id);
+                            await _reviewQueue.EnqueueAsync(_tenantContext.TenantId, invoice, document, cancellationToken);
+                        }
+                    }
+                    else
+                    {
+                        document.MarkNeedsReview();
+                        document.LinkToInvoice(invoice.Id);
+                        await _reviewQueue.EnqueueAsync(_tenantContext.TenantId, invoice, document, cancellationToken);
+                    }
 
                     await _invoices.AddAsync(invoice, cancellationToken);
                     await _documents.AddAsync(document, cancellationToken);
-                    await _reviewQueue.EnqueueAsync(_tenantContext.TenantId, invoice, document, cancellationToken);
                     processed++;
                 }
 
@@ -648,6 +719,24 @@ public sealed class ProcessEmailIngestionCommandHandler : IRequestHandler<Proces
 
         await _suppliers.AddAsync(created.Value, ct);
         return created.Value;
+    }
+
+    internal static bool EmailMatchesTenant(IncomingEmail email, string schemaName)
+    {
+        if (string.IsNullOrWhiteSpace(schemaName))
+            return true;
+
+        var slug = schemaName.Trim();
+        if (!string.IsNullOrWhiteSpace(email.To)
+            && email.To.Contains(slug, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        if (email.Subject.Contains(slug, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        return string.IsNullOrWhiteSpace(email.To)
+               && !email.Subject.Contains('[')
+               && !email.Subject.Contains("invoices+", StringComparison.OrdinalIgnoreCase);
     }
 }
 

@@ -20,6 +20,8 @@ public sealed class GetDashboardSummaryQueryHandler : IRequestHandler<GetDashboa
     private readonly IAlertRepository _alerts;
     private readonly IBankTransactionRepository _transactions;
     private readonly ICashFlowForecastRepository _forecasts;
+    private readonly ICompanyRepository _companies;
+    private readonly ITenantRepository _tenants;
     private readonly IFxRateProvider _fx;
     private readonly ITenantContext _tenantContext;
     private readonly IClock _clock;
@@ -30,6 +32,8 @@ public sealed class GetDashboardSummaryQueryHandler : IRequestHandler<GetDashboa
         IAlertRepository alerts,
         IBankTransactionRepository transactions,
         ICashFlowForecastRepository forecasts,
+        ICompanyRepository companies,
+        ITenantRepository tenants,
         IFxRateProvider fx,
         ITenantContext tenantContext,
         IClock clock)
@@ -39,6 +43,8 @@ public sealed class GetDashboardSummaryQueryHandler : IRequestHandler<GetDashboa
         _alerts = alerts;
         _transactions = transactions;
         _forecasts = forecasts;
+        _companies = companies;
+        _tenants = tenants;
         _fx = fx;
         _tenantContext = tenantContext;
         _clock = clock;
@@ -93,6 +99,34 @@ public sealed class GetDashboardSummaryQueryHandler : IRequestHandler<GetDashboa
             ? 365
             : (int)Math.Floor(Math.Max(totalBalance, 0) / dailyOutflow);
 
+        var company = await _companies.GetByTenantAsync(_tenantContext.TenantId, cancellationToken);
+        CompanyProfileDto? companyDto = null;
+        if (company is not null)
+        {
+            companyDto = new CompanyProfileDto(
+                company.Name,
+                company.LegalName,
+                company.Nif?.Value,
+                company.AddressLine,
+                company.City,
+                company.PostalCode,
+                company.Country,
+                company.Phone,
+                company.ContactEmail,
+                company.IsComplete);
+        }
+        else
+        {
+            var tenant = await _tenants.GetByIdAsync(_tenantContext.TenantId, cancellationToken);
+            if (tenant is not null)
+            {
+                companyDto = new CompanyProfileDto(
+                    tenant.Name,
+                    null, null, null, null, null, null, null, null,
+                    IsComplete: false);
+            }
+        }
+
         return Result.Success(new DashboardSummaryDto(
             totalBalance,
             currency.ToString(),
@@ -102,6 +136,7 @@ public sealed class GetDashboardSummaryQueryHandler : IRequestHandler<GetDashboa
             uncategorized.Count,
             forecast?.ProjectedBalance.Amount ?? totalBalance,
             convertedEur,
-            hasMixed));
+            hasMixed,
+            companyDto));
     }
 }

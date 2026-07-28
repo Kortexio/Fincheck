@@ -10,6 +10,7 @@ public sealed record BankTransactionFilter(
     BankAccountId? AccountId = null,
     CategoryId? CategoryId = null,
     string? Search = null,
+    bool? AnomaliesOnly = null,
     int Page = 1,
     int PageSize = 50);
 

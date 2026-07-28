@@ -18,6 +18,7 @@ public enum Permission
     ViewCashFlow = 30,
     ManageAlerts = 31,
     ViewInsights = 32,
+    GenerateInsights = 33,
 
     ManageTeam = 40,
     ManageRoles = 41,

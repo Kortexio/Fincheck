@@ -1,10 +1,15 @@
 using Fincheck.Application.Abstractions;
 using Fincheck.Application.Abstractions.Ports;
 using Fincheck.Application.Abstractions.Repositories;
+using Fincheck.Application.Features.Banking;
+using Fincheck.Application.Features.Insights;
+using Fincheck.Application.Features.Invoices;
 using Fincheck.Domain.Entities;
 using Fincheck.Domain.Enums;
 using Fincheck.Domain.ValueObjects;
 using Fincheck.Infrastructure.Security;
+using Fincheck.Shared;
+using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -46,11 +51,7 @@ public sealed class BankSyncBackgroundService : BackgroundService
         using var scope = _scopeFactory.CreateScope();
         var tenants = scope.ServiceProvider.GetRequiredService<ITenantRepository>();
         var connections = scope.ServiceProvider.GetRequiredService<IBankConnectionRepository>();
-        var accounts = scope.ServiceProvider.GetRequiredService<IBankAccountRepository>();
-        var transactions = scope.ServiceProvider.GetRequiredService<IBankTransactionRepository>();
-        var aggregator = scope.ServiceProvider.GetRequiredService<IBankAggregator>();
-        var uow = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
-        var clock = scope.ServiceProvider.GetRequiredService<IClock>();
+        var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
         var tenantContext = scope.ServiceProvider.GetRequiredService<TenantContext>();
 
         foreach (var tenant in await tenants.ListAsync(ct))
@@ -62,38 +63,16 @@ public sealed class BankSyncBackgroundService : BackgroundService
             var conns = await connections.ListByTenantAsync(tenant.Id, ct);
             foreach (var conn in conns.Where(c => c.Status == BankConnectionStatus.Connected))
             {
-                var sync = await aggregator.SyncAsync(conn.Id, ct);
-                var existingAccounts = await accounts.ListByTenantAsync(tenant.Id, ct);
-
-                foreach (var synced in sync.Accounts)
+                var result = await mediator.Send(new SystemSyncBankConnectionCommand(conn.Id.Value), ct);
+                if (result.IsFailure)
                 {
-                    var match = existingAccounts.FirstOrDefault(a =>
-                        string.Equals(a.Iban.Value, synced.Iban, StringComparison.OrdinalIgnoreCase));
-                    if (match is not null)
-                        match.UpdateBalance(Money.FromSigned(synced.Balance, synced.Currency), clock.UtcNow);
+                    _logger.LogWarning(
+                        "Bank sync failed for tenant {TenantId} connection {ConnectionId}: {Error}",
+                        tenant.Id.Value,
+                        conn.Id.Value,
+                        result.Error);
                 }
-
-                foreach (var tx in sync.Transactions)
-                {
-                    var account = existingAccounts.FirstOrDefault(a => a.Id == tx.BankAccountId)
-                                  ?? existingAccounts.FirstOrDefault();
-                    if (account is null)
-                        continue;
-
-                    await transactions.AddAsync(
-                        BankTransaction.Create(
-                            tenant.Id,
-                            account.Id,
-                            Money.FromSigned(tx.Amount, tx.Currency),
-                            tx.Description,
-                            tx.BookedAt),
-                        ct);
-                }
-
-                conn.MarkSynced(clock.UtcNow);
             }
-
-            await uow.SaveChangesAsync(ct);
         }
     }
 }
@@ -134,12 +113,11 @@ public sealed class WeeklyBriefingBackgroundService : BackgroundService
     {
         using var scope = _scopeFactory.CreateScope();
         var tenants = scope.ServiceProvider.GetRequiredService<ITenantRepository>();
-        var ai = scope.ServiceProvider.GetRequiredService<IAiInsightGenerator>();
+        var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
         var insights = scope.ServiceProvider.GetRequiredService<IAiInsightRepository>();
         var memberships = scope.ServiceProvider.GetRequiredService<IMembershipRepository>();
         var roles = scope.ServiceProvider.GetRequiredService<IRoleRepository>();
         var emailSender = scope.ServiceProvider.GetRequiredService<IEmailSender>();
-        var uow = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
         var tenantContext = scope.ServiceProvider.GetRequiredService<TenantContext>();
 
         foreach (var tenant in await tenants.ListAsync(ct))
@@ -148,21 +126,19 @@ public sealed class WeeklyBriefingBackgroundService : BackgroundService
                 continue;
 
             tenantContext.SetTenant(tenant.Id, tenant.SchemaName);
-            var briefing = await ai.GenerateWeeklyBriefingAsync(tenant.Id, ct);
-            var body = briefing.Summary;
-            if (briefing.Highlights.Count > 0)
-                body += "\n\n" + string.Join("\n", briefing.Highlights.Select(h => $"• {h}"));
+            var result = await mediator.Send(new SystemGenerateWeeklyBriefingCommand(), ct);
+            if (result.IsFailure)
+            {
+                _logger.LogWarning(
+                    "Weekly briefing failed for tenant {TenantId}: {Error}",
+                    tenant.Id.Value,
+                    result.Error);
+                continue;
+            }
 
-            await insights.AddAsync(
-                AiInsight.Create(
-                    tenant.Id,
-                    AiInsightType.WeeklyBriefing,
-                    briefing.Title,
-                    body,
-                    briefing.PeriodStart,
-                    briefing.PeriodEnd),
-                ct);
-            await uow.SaveChangesAsync(ct);
+            var insight = await insights.GetByIdAsync(AiInsightId.From(result.Value), tenant.Id, ct);
+            if (insight is null)
+                continue;
 
             var to = await Fincheck.Application.Common.TenantContactResolver.ResolveOwnerOrAdminEmailAsync(
                 tenant.Id, memberships, roles, ct);
@@ -177,9 +153,9 @@ public sealed class WeeklyBriefingBackgroundService : BackgroundService
             await emailSender.SendAsync(
                 new Application.Abstractions.Models.EmailMessage(
                     to,
-                    $"[Fincheck] {briefing.Title}",
-                    $"<pre>{System.Net.WebUtility.HtmlEncode(body)}</pre>",
-                    body),
+                    $"[Fincheck] {insight.Title}",
+                    $"<pre>{System.Net.WebUtility.HtmlEncode(insight.Body)}</pre>",
+                    insight.Body),
                 ct);
         }
     }
@@ -221,19 +197,8 @@ public sealed class EmailIngestionBackgroundService : BackgroundService
     {
         using var scope = _scopeFactory.CreateScope();
         var tenants = scope.ServiceProvider.GetRequiredService<ITenantRepository>();
-        var connector = scope.ServiceProvider.GetRequiredService<IEmailConnector>();
-        var logs = scope.ServiceProvider.GetRequiredService<IEmailIngestionLogRepository>();
-        var extractor = scope.ServiceProvider.GetRequiredService<IPdfTextExtractor>();
-        var parser = scope.ServiceProvider.GetRequiredService<IDocumentParser>();
-        var normalizer = scope.ServiceProvider.GetRequiredService<IDocumentNormalizer>();
-        var suppliers = scope.ServiceProvider.GetRequiredService<ISupplierRepository>();
-        var invoices = scope.ServiceProvider.GetRequiredService<IInvoiceRepository>();
-        var documents = scope.ServiceProvider.GetRequiredService<IDocumentRepository>();
-        var reviewQueue = scope.ServiceProvider.GetRequiredService<IReviewQueue>();
-        var uow = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
         var tenantContext = scope.ServiceProvider.GetRequiredService<TenantContext>();
-
-        var emails = await connector.FetchUnprocessedAsync(ct);
 
         foreach (var tenant in await tenants.ListAsync(ct))
         {
@@ -241,87 +206,22 @@ public sealed class EmailIngestionBackgroundService : BackgroundService
                 continue;
 
             tenantContext.SetTenant(tenant.Id, tenant.SchemaName);
-
-            foreach (var email in emails)
+            var result = await mediator.Send(new SystemProcessEmailIngestionCommand(tenant.SchemaName), ct);
+            if (result.IsFailure)
             {
-                if (!EmailMatchesTenant(email, tenant.SchemaName))
-                    continue;
-
-                if (await logs.ExistsByMessageIdAsync(tenant.Id, email.MessageId, ct))
-                    continue;
-
-                var log = EmailIngestionLog.Create(tenant.Id, email.MessageId, email.Subject);
-                log.MarkProcessing();
-                await logs.AddAsync(log, ct);
-
-                try
-                {
-                    foreach (var attachment in email.Attachments.Where(a =>
-                                 a.ContentType.Contains("pdf", StringComparison.OrdinalIgnoreCase)
-                                 || a.FileName.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)))
-                    {
-                        var text = await extractor.ExtractTextAsync(attachment.Content, ct);
-                        var extracted = await parser.ParseAsync(text, ct);
-                        var normalized = await normalizer.NormalizeAsync(extracted, ct);
-
-                        var supplier = await suppliers.FindByNameOrNifAsync(
-                            tenant.Id, normalized.SupplierName, normalized.SupplierNif, ct);
-                        if (supplier is null)
-                        {
-                            var created = Supplier.Create(tenant.Id, normalized.SupplierName, normalized.SupplierNif);
-                            if (created.IsFailure)
-                                continue;
-                            supplier = created.Value;
-                            await suppliers.AddAsync(supplier, ct);
-                        }
-
-                        var invoice = Invoice.CreateFromExtraction(
-                            tenant.Id, supplier.Id, normalized.Total, normalized.DueDate);
-                        await invoices.AddAsync(invoice, ct);
-
-                        var document = Document.Create(
-                            tenant.Id,
-                            attachment.FileName,
-                            DocumentType.Invoice,
-                            normalized.Confidence,
-                            email.MessageId);
-                        document.MarkExtracted(normalized.Confidence);
-                        document.MarkNeedsReview();
-                        document.LinkToInvoice(invoice.Id);
-                        await documents.AddAsync(document, ct);
-                        await reviewQueue.EnqueueAsync(tenant.Id, invoice, document, ct);
-                    }
-
-                    log.MarkProcessed();
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Failed processing email {MessageId}", email.MessageId);
-                    log.MarkFailed(ex.Message);
-                }
+                _logger.LogWarning(
+                    "Email ingestion failed for tenant {TenantId}: {Error}",
+                    tenant.Id.Value,
+                    result.Error);
             }
-
-            await uow.SaveChangesAsync(ct);
+            else if (result.Value > 0)
+            {
+                _logger.LogInformation(
+                    "Email ingestion processed {Count} attachment(s) for tenant {TenantId}",
+                    result.Value,
+                    tenant.Id.Value);
+            }
         }
-    }
-
-    private static bool EmailMatchesTenant(Application.Abstractions.Models.IncomingEmail email, string schemaName)
-    {
-        if (string.IsNullOrWhiteSpace(schemaName))
-            return true;
-
-        var slug = schemaName.Trim();
-        if (!string.IsNullOrWhiteSpace(email.To)
-            && email.To.Contains(slug, StringComparison.OrdinalIgnoreCase))
-            return true;
-
-        if (email.Subject.Contains(slug, StringComparison.OrdinalIgnoreCase))
-            return true;
-
-        // Legacy demo emails without routing hints — accept for all tenants.
-        return string.IsNullOrWhiteSpace(email.To)
-               && !email.Subject.Contains('[')
-               && !email.Subject.Contains("invoices+", StringComparison.OrdinalIgnoreCase);
     }
 }
 
@@ -405,6 +305,8 @@ public sealed class AlertEvaluationBackgroundService : BackgroundService
                         await CreateExpenseAboveThresholdAlertAsync(tenant.Id, rule, transactions, clock, ct),
                     AlertRuleType.CustomerPaymentOverdue =>
                         await CreateCustomerPaymentOverdueAlertAsync(tenant.Id, rule, transactions, clock, ct),
+                    AlertRuleType.Anomaly =>
+                        await CreateAnomalyAlertAsync(tenant.Id, rule, transactions, clock, ct),
                     _ => null
                 };
 
@@ -464,9 +366,17 @@ public sealed class AlertEvaluationBackgroundService : BackgroundService
         CancellationToken ct)
     {
         var overdue = await invoices.ListAsync(tenantId, InvoiceStatus.Overdue, null, ct);
-        return overdue.Count == 0
-            ? null
-            : Alert.Create(tenantId, AlertSeverity.Warning, rule.Name, $"{overdue.Count} invoice(s) overdue.", rule.Id);
+        var unmatched = overdue.Where(i => i.MatchedBankTransactionId is null).ToList();
+        if (unmatched.Count == 0)
+            return null;
+
+        var total = unmatched.Sum(i => i.Total.Amount);
+        return Alert.Create(
+            tenantId,
+            AlertSeverity.Warning,
+            rule.Name,
+            $"{unmatched.Count} fatura(s) vencida(s) sem pagamento reconciliado no extrato (total {total:0.00} EUR).",
+            rule.Id);
     }
 
     private static async Task<Alert?> CreateExpenseAboveThresholdAlertAsync(
@@ -544,6 +454,29 @@ public sealed class AlertEvaluationBackgroundService : BackgroundService
             AlertSeverity.Critical,
             rule.Name,
             $"No customer inflows in the last 45 days, while history shows recurring income (~{avg:0.00}/payment).",
+            rule.Id);
+    }
+
+    private static async Task<Alert?> CreateAnomalyAlertAsync(
+        TenantId tenantId,
+        AlertRule rule,
+        IBankTransactionRepository transactions,
+        IClock clock,
+        CancellationToken ct)
+    {
+        var end = clock.Today;
+        var start = end.AddDays(-7);
+        var txs = await transactions.ListByPeriodAsync(tenantId, start, end, ct);
+        var anomalies = txs.Where(t => t.IsAnomaly).ToList();
+        if (anomalies.Count == 0)
+            return null;
+
+        var top = anomalies.OrderByDescending(t => Math.Abs(t.Amount.Amount)).First();
+        return Alert.Create(
+            tenantId,
+            AlertSeverity.Warning,
+            rule.Name,
+            $"{anomalies.Count} transação(ões) marcada(s) como anomalia na última semana. Maior: {Math.Abs(top.Amount.Amount):0.00} EUR — {top.Description}.",
             rule.Id);
     }
 }

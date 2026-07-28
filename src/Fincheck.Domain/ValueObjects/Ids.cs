@@ -7,6 +7,13 @@ public readonly record struct TenantId(Guid Value)
     public override string ToString() => Value.ToString();
 }
 
+public readonly record struct CompanyId(Guid Value)
+{
+    public static CompanyId New() => new(Guid.NewGuid());
+    public static CompanyId From(Guid value) => new(value);
+    public override string ToString() => Value.ToString();
+}
+
 public readonly record struct AccountId(Guid Value)
 {
     public static AccountId New() => new(Guid.NewGuid());

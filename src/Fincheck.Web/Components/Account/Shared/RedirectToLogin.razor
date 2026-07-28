@@ -3,6 +3,18 @@
 @code {
     protected override void OnInitialized()
     {
-        NavigationManager.NavigateTo($"Account/Login?returnUrl={Uri.EscapeDataString(NavigationManager.Uri)}", forceLoad: true);
+        // Prefer path-only ReturnUrl (PascalCase matches cookie auth challenge).
+        // Always use root-relative paths ("/...") so navigation works without a trailing slash
+        // on the host URL (http://localhost:5188 vs http://localhost:5188/).
+        var relative = "/" + NavigationManager.ToBaseRelativePath(NavigationManager.Uri);
+        if (string.IsNullOrWhiteSpace(relative) || relative == "/" ||
+            relative.StartsWith("/Account/Login", StringComparison.OrdinalIgnoreCase))
+        {
+            relative = "/dashboard";
+        }
+
+        NavigationManager.NavigateTo(
+            $"/Account/Login?ReturnUrl={Uri.EscapeDataString(relative)}",
+            forceLoad: true);
     }
 }

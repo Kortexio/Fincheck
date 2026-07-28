@@ -1,16 +1,19 @@
 @page "/banking/accounts"
 @attribute [Authorize]
-@rendermode InteractiveServer
+@rendermode FincheckRenderMode.NoPrerender
 @using Fincheck.Application.Features.Banking
 @inject IMediator Mediator
 @inject NavigationManager Navigation
 
 <PageTitle>Contas Bancárias</PageTitle>
 
-<div class="d-flex justify-content-between align-items-center mb-3">
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
     <h3 class="mb-0">Contas Bancárias</h3>
-    <div class="d-flex gap-2">
+    <div class="d-flex gap-2 flex-wrap">
         <a class="btn btn-outline-secondary" href="/banking/consents">Consentimentos</a>
+        <button class="btn btn-outline-primary" @onclick="StartCreate" disabled="@_busy">
+            <i class="bi bi-pencil-square me-1"></i>Adicionar manualmente
+        </button>
         <button class="btn btn-primary" @onclick="ConnectBank" disabled="@_busy">
             <i class="bi bi-plus-lg me-1"></i>Ligar banco
         </button>
@@ -18,6 +21,62 @@
 </div>
 
 <ResultAlert ErrorMessage="@_error" SuccessMessage="@_success" />
+
+@if (_showForm)
+{
+    <div class="card mb-3">
+        <div class="card-header">
+            <h3 class="card-title mb-0">@(_editId is null ? "Nova conta manual" : "Editar conta")</h3>
+        </div>
+        <div class="card-body">
+            @if (_editId is null)
+            {
+                <p class="text-muted">
+                    Use isto para importar extratos PDF/CSV sem Open Banking. O IBAN deve ser válido (ex.: PT50…).
+                </p>
+            }
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label class="form-label">Banco</label>
+                    <InputText class="form-control" @bind-Value="_formBankName" placeholder="Millennium BCP" />
+                </div>
+                <div class="col-md-5">
+                    <label class="form-label">IBAN</label>
+                    <InputText class="form-control font-monospace" @bind-Value="_formIban" placeholder="PT50…" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">SWIFT/BIC</label>
+                    <InputText class="form-control font-monospace" @bind-Value="_formSwift" placeholder="BCOMPTPL" />
+                </div>
+                @if (_editId is null)
+                {
+                    <div class="col-md-2">
+                        <label class="form-label">Moeda</label>
+                        <InputSelect class="form-select" @bind-Value="_formCurrency">
+                            <option value="EUR">EUR</option>
+                            <option value="USD">USD</option>
+                            <option value="GBP">GBP</option>
+                        </InputSelect>
+                    </div>
+                }
+                <div class="col-md-3">
+                    <label class="form-label">Saldo</label>
+                    <InputNumber class="form-control" @bind-Value="_formBalance" />
+                </div>
+            </div>
+            <div class="mt-3 d-flex gap-2">
+                <button class="btn btn-primary" @onclick="SaveFormAsync" disabled="@_busy">
+                    @if (_busy && (_mode == "manual" || _mode == "edit"))
+                    {
+                        <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                    }
+                    @(_editId is null ? "Guardar conta" : "Guardar alterações")
+                </button>
+                <button class="btn btn-outline-secondary" @onclick="CancelForm" disabled="@_busy">Cancelar</button>
+            </div>
+        </div>
+    </div>
+}
 
 @if (_loading)
 {
@@ -32,7 +91,7 @@ else
         <div class="card-body p-0">
             @if (_accounts is null || _accounts.Count == 0)
             {
-                <EmptyState Message="Ainda não tem contas bancárias ligadas." Icon="bi-bank" />
+                <EmptyState Message="Ainda não tem contas bancárias. Adicione manualmente ou ligue um banco." Icon="bi-bank" />
             }
             else
             {
@@ -41,6 +100,7 @@ else
                         <tr>
                             <th>Banco</th>
                             <th>IBAN</th>
+                            <th>SWIFT</th>
                             <th>Moeda</th>
                             <th class="text-end">Saldo</th>
                             <th>Última sync</th>
@@ -53,10 +113,20 @@ else
                             <tr>
                                 <td>@a.BankName</td>
                                 <td><code>@a.Iban</code></td>
+                                <td>@(string.IsNullOrWhiteSpace(a.Swift) ? "—" : a.Swift)</td>
                                 <td>@a.Currency</td>
                                 <td class="text-end">@a.Balance.ToString("N2")</td>
                                 <td>@(a.LastSyncedAt?.ToLocalTime().ToString("g") ?? "—")</td>
-                                <td class="text-end">
+                                <td class="text-end text-nowrap">
+                                    <button class="btn btn-sm btn-outline-primary me-1" @onclick="() => StartEdit(a)" disabled="@_busy">
+                                        Editar
+                                    </button>
+                                    <a class="btn btn-sm btn-outline-secondary me-1" href="@($"/banking/transactions?accountId={a.Id}")">
+                                        Transações
+                                    </a>
+                                    <button class="btn btn-sm btn-outline-danger me-1" @onclick="() => DeleteAsync(a)" disabled="@_busy">
+                                        Apagar
+                                    </button>
                                     <a class="btn btn-sm btn-outline-secondary" href="@($"/banking/reconnect?accountId={a.Id}")">
                                         Reconectar
                                     </a>
@@ -73,9 +143,18 @@ else
 @code {
     private bool _loading = true;
     private bool _busy;
+    private bool _showForm;
+    private Guid? _editId;
+    private string _mode = string.Empty;
     private string? _error;
     private string? _success;
     private IReadOnlyList<BankAccountDto>? _accounts;
+
+    private string _formBankName = string.Empty;
+    private string _formIban = string.Empty;
+    private string _formSwift = string.Empty;
+    private string _formCurrency = "EUR";
+    private decimal _formBalance;
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
 
@@ -90,9 +169,118 @@ else
         _loading = false;
     }
 
+    private void StartCreate()
+    {
+        _editId = null;
+        _formBankName = string.Empty;
+        _formIban = string.Empty;
+        _formSwift = string.Empty;
+        _formCurrency = "EUR";
+        _formBalance = 0;
+        _showForm = true;
+        _error = null;
+        _success = null;
+    }
+
+    private void StartEdit(BankAccountDto account)
+    {
+        _editId = account.Id;
+        _formBankName = account.BankName;
+        _formIban = account.Iban;
+        _formSwift = account.Swift ?? string.Empty;
+        _formCurrency = account.Currency;
+        _formBalance = account.Balance;
+        _showForm = true;
+        _error = null;
+        _success = null;
+    }
+
+    private void CancelForm()
+    {
+        _showForm = false;
+        _editId = null;
+        _error = null;
+    }
+
+    private async Task SaveFormAsync()
+    {
+        _busy = true;
+        _mode = _editId is null ? "manual" : "edit";
+        _error = null;
+        _success = null;
+
+        try
+        {
+            if (_editId is Guid id)
+            {
+                var result = await Mediator.Send(new UpdateBankAccountCommand(
+                    id, _formBankName, _formIban, _formBalance, _formSwift));
+                if (result.IsFailure)
+                    _error = result.Error.ToString();
+                else
+                {
+                    _success = "Conta atualizada.";
+                    _showForm = false;
+                    _editId = null;
+                    await LoadAsync();
+                }
+            }
+            else
+            {
+                var result = await Mediator.Send(new CreateManualBankAccountCommand(
+                    _formBankName, _formIban, _formCurrency, _formBalance, _formSwift));
+                if (result.IsFailure)
+                    _error = result.Error.ToString();
+                else
+                {
+                    _success = "Conta criada.";
+                    _showForm = false;
+                    await LoadAsync();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = $"Falha ao guardar conta: {ex.GetBaseException().Message}";
+        }
+
+        _busy = false;
+        _mode = string.Empty;
+    }
+
+    private async Task DeleteAsync(BankAccountDto account)
+    {
+        _busy = true;
+        _mode = "delete";
+        _error = null;
+        _success = null;
+
+        try
+        {
+            var result = await Mediator.Send(new DeleteBankAccountCommand(account.Id));
+            if (result.IsFailure)
+                _error = result.Error.ToString();
+            else
+            {
+                _success = $"Conta {account.BankName} apagada (incluindo movimentações associadas).";
+                if (_editId == account.Id)
+                    CancelForm();
+                await LoadAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = $"Falha ao apagar conta: {ex.GetBaseException().Message}";
+        }
+
+        _busy = false;
+        _mode = string.Empty;
+    }
+
     private async Task ConnectBank()
     {
         _busy = true;
+        _mode = "connect";
         _error = null;
         _success = null;
         var result = await Mediator.Send(new StartBankConnectionCommand("EnableBanking"));
@@ -103,5 +291,6 @@ else
         else
             _success = "Ligação iniciada.";
         _busy = false;
+        _mode = string.Empty;
     }
 }

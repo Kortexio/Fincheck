@@ -1,13 +1,16 @@
 @page "/banking/transactions"
 @attribute [Authorize]
-@rendermode InteractiveServer
+@rendermode FincheckRenderMode.NoPrerender
 @using Fincheck.Application.Features.Banking
 @using Fincheck.Application.Features.Categories
 @inject IMediator Mediator
 
 <PageTitle>Transações</PageTitle>
 
-<h3 class="mb-3">Transações</h3>
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <h3 class="mb-0">Transações</h3>
+    <a class="btn btn-outline-secondary" href="/banking/accounts">Contas bancárias</a>
+</div>
 
 <ResultAlert ErrorMessage="@_error" SuccessMessage="@_success" />
 
@@ -15,25 +18,100 @@
     <div class="card-body">
         <div class="row g-2 align-items-end">
             <div class="col-md-3">
+                <label class="form-label">Conta bancária</label>
+                <InputSelect class="form-select" @bind-Value="_accountId" @bind-Value:after="LoadAsync">
+                    <option value="">Todas as contas</option>
+                    @foreach (var a in _accounts)
+                    {
+                        <option value="@a.Id">@AccountLabel(a)</option>
+                    }
+                </InputSelect>
+            </div>
+            <div class="col-md-2">
                 <label class="form-label">De</label>
                 <InputDate class="form-control" @bind-Value="_from" />
             </div>
-            <div class="col-md-3">
+            <div class="col-md-2">
                 <label class="form-label">Até</label>
                 <InputDate class="form-control" @bind-Value="_to" />
             </div>
-            <div class="col-md-4">
+            <div class="col-md-3">
                 <label class="form-label">Pesquisar</label>
                 <InputText class="form-control" @bind-Value="_search" placeholder="Descrição..." />
             </div>
-            <div class="col-md-2">
-                <button class="btn btn-primary w-100" @onclick="LoadAsync" disabled="@_loading">
-                    <i class="bi bi-funnel me-1"></i>Filtrar
+            <div class="col-md-1">
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="checkbox" id="anomOnly" @bind="_anomaliesOnly" @bind:after="LoadAsync" />
+                    <label class="form-check-label" for="anomOnly" title="Só anomalias">Anom.</label>
+                </div>
+            </div>
+            <div class="col-md-1">
+                <button class="btn btn-primary w-100" @onclick="LoadAsync" disabled="@_loading" title="Filtrar">
+                    <i class="bi bi-funnel"></i>
                 </button>
             </div>
         </div>
     </div>
 </div>
+
+@if (_edit is not null)
+{
+    <div class="card mb-3 border-warning">
+        <div class="card-header">
+            <h3 class="card-title mb-0">
+                Ajustar movimentação
+                @if (_edit.IsAnomaly)
+                {
+                    <span class="badge text-bg-warning ms-2">Anomalia</span>
+                }
+            </h3>
+        </div>
+        <div class="card-body">
+            <p class="text-muted small mb-3">
+                Corrige valores errados da importação (OCR/extrato). O sinal negativo = débito; positivo = crédito.
+            </p>
+            <div class="row g-3">
+                <div class="col-md-3">
+                    <label class="form-label">Data</label>
+                    <InputDate class="form-control" @bind-Value="_editBookedAt" />
+                </div>
+                <div class="col-md-5">
+                    <label class="form-label">Descrição</label>
+                    <InputText class="form-control" @bind-Value="_editDescription" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">Montante</label>
+                    <InputNumber class="form-control" @bind-Value="_editAmount" />
+                </div>
+                <div class="col-md-2 d-flex align-items-end">
+                    <button class="btn btn-outline-secondary w-100" type="button" @onclick="InvertSign" disabled="@_busy" title="Inverter sinal">
+                        ± Inverter
+                    </button>
+                </div>
+            </div>
+            <div class="form-check mt-3">
+                <input class="form-check-input" type="checkbox" id="clearAnom" @bind="_editClearAnomaly" />
+                <label class="form-check-label" for="clearAnom">Remover marca de anomalia ao guardar</label>
+            </div>
+            <div class="mt-3 d-flex flex-wrap gap-2">
+                <button class="btn btn-primary" @onclick="SaveAdjustmentAsync" disabled="@_busy">
+                    @if (_busy && _mode == "adjust")
+                    {
+                        <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                    }
+                    Guardar correção
+                </button>
+                @if (_edit.IsAnomaly)
+                {
+                    <button class="btn btn-outline-success" @onclick="ClearAnomalyOnlyAsync" disabled="@_busy">
+                        Marcar como OK
+                    </button>
+                }
+                <button class="btn btn-outline-secondary" @onclick="CancelEdit" disabled="@_busy">Cancelar</button>
+            </div>
+        </div>
+    </div>
+}
 
 @if (_selected.Count > 0)
 {
@@ -85,6 +163,7 @@ else
                         <tr>
                             <th style="width:2rem"></th>
                             <th>Data</th>
+                            <th>Conta</th>
                             <th>Descrição</th>
                             <th class="text-end">Montante</th>
                             <th>Categoria</th>
@@ -94,13 +173,18 @@ else
                     <tbody>
                         @foreach (var t in _page.Items)
                         {
-                            <tr class="@(t.IsAnomaly ? "table-warning" : null)">
+                            <tr class="@(t.IsAnomaly ? "table-warning" : null) @(_edit?.Id == t.Id ? "table-info" : null)">
                                 <td>
                                     <input type="checkbox"
                                            checked="@_selected.Contains(t.Id)"
                                            @onchange="e => ToggleSelect(t.Id, (bool)(e.Value ?? false))" />
                                 </td>
                                 <td>@t.BookedAt.ToLocalTime().ToString("d")</td>
+                                <td>
+                                    <span class="text-nowrap" title="@AccountTitle(t.BankAccountId)">
+                                        @AccountShort(t.BankAccountId)
+                                    </span>
+                                </td>
                                 <td>@t.Description</td>
                                 <td class="text-end @(t.Amount < 0 ? "text-danger" : "text-success")">
                                     @t.Amount.ToString("N2") @t.Currency
@@ -114,12 +198,15 @@ else
                                     {
                                         <span class="badge text-bg-secondary">Pendente</span>
                                     }
-                                </td>
-                                <td>
                                     @if (t.IsAnomaly)
                                     {
-                                        <span class="badge text-bg-warning">Anomalia</span>
+                                        <span class="badge text-bg-warning ms-1">Anomalia</span>
                                     }
+                                </td>
+                                <td class="text-end text-nowrap">
+                                    <button class="btn btn-sm btn-outline-primary" @onclick="() => StartEdit(t)" disabled="@_busy">
+                                        Ajustar
+                                    </button>
                                 </td>
                             </tr>
                         }
@@ -131,20 +218,47 @@ else
 }
 
 @code {
+    [SupplyParameterFromQuery(Name = "accountId")]
+    public Guid? AccountIdFromQuery { get; set; }
+
+    [SupplyParameterFromQuery(Name = "anomalies")]
+    public bool? AnomaliesFromQuery { get; set; }
+
     private bool _loading = true;
     private bool _busy;
+    private string _mode = string.Empty;
     private string? _error;
     private string? _success;
-    private DateTime? _from = DateTime.Today.AddDays(-30);
+    private DateTime? _from = new DateTime(DateTime.Today.Year, 1, 1);
     private DateTime? _to = DateTime.Today;
+    private string _accountId = string.Empty;
     private string? _search;
+    private bool _anomaliesOnly;
     private PagedResult<BankTransactionDto>? _page;
     private readonly HashSet<Guid> _selected = [];
     private IReadOnlyList<CategoryDto> _categories = [];
+    private IReadOnlyList<BankAccountDto> _accounts = [];
     private Guid _batchCategoryId = Guid.Empty;
+
+    private BankTransactionDto? _edit;
+    private DateTime? _editBookedAt;
+    private string _editDescription = string.Empty;
+    private decimal _editAmount;
+    private bool _editClearAnomaly = true;
 
     protected override async Task OnInitializedAsync()
     {
+        if (AccountIdFromQuery is Guid qid)
+            _accountId = qid.ToString();
+        if (AnomaliesFromQuery == true)
+            _anomaliesOnly = true;
+
+        var accounts = await Mediator.Send(new ListBankAccountsQuery());
+        if (accounts.IsSuccess)
+            _accounts = accounts.Value;
+        else
+            _error = accounts.Error.ToString();
+
         var cats = await Mediator.Send(new ListCategoriesQuery());
         if (cats.IsSuccess)
             _categories = cats.Value;
@@ -155,10 +269,14 @@ else
     {
         _loading = true;
         _error = null;
+        _selected.Clear();
+        Guid? accountId = Guid.TryParse(_accountId, out var id) ? id : null;
         var result = await Mediator.Send(new ListTransactionsQuery(
             From: _from is null ? null : DateOnly.FromDateTime(_from.Value),
             To: _to is null ? null : DateOnly.FromDateTime(_to.Value),
+            AccountId: accountId,
             Search: string.IsNullOrWhiteSpace(_search) ? null : _search.Trim(),
+            AnomaliesOnly: _anomaliesOnly,
             Page: 1,
             PageSize: 50));
 
@@ -168,6 +286,97 @@ else
             _page = result.Value;
 
         _loading = false;
+    }
+
+    private void StartEdit(BankTransactionDto t)
+    {
+        _edit = t;
+        _editBookedAt = t.BookedAt.LocalDateTime.Date;
+        _editDescription = t.Description;
+        _editAmount = t.Amount;
+        _editClearAnomaly = true;
+        _error = null;
+        _success = null;
+    }
+
+    private void CancelEdit()
+    {
+        _edit = null;
+        _mode = string.Empty;
+    }
+
+    private void InvertSign() => _editAmount = -_editAmount;
+
+    private async Task SaveAdjustmentAsync()
+    {
+        if (_edit is null || _editBookedAt is null)
+            return;
+
+        _busy = true;
+        _mode = "adjust";
+        _error = null;
+        _success = null;
+
+        var result = await Mediator.Send(new AdjustBankTransactionCommand(
+            _edit.Id,
+            _editAmount,
+            _editDescription,
+            _editBookedAt.Value,
+            _editClearAnomaly));
+
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+        {
+            _success = "Movimentação corrigida.";
+            _edit = null;
+            await LoadAsync();
+        }
+
+        _busy = false;
+        _mode = string.Empty;
+    }
+
+    private async Task ClearAnomalyOnlyAsync()
+    {
+        if (_edit is null)
+            return;
+
+        _busy = true;
+        _mode = "clear";
+        _error = null;
+        _success = null;
+
+        var result = await Mediator.Send(new ClearTransactionAnomalyCommand(_edit.Id));
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+        {
+            _success = "Anomalia removida.";
+            _edit = null;
+            await LoadAsync();
+        }
+
+        _busy = false;
+        _mode = string.Empty;
+    }
+
+    private static string AccountLabel(BankAccountDto a)
+    {
+        var ibanTail = a.Iban.Length > 8 ? a.Iban[^8..] : a.Iban;
+        return $"{a.BankName} · …{ibanTail}";
+    }
+
+    private string AccountShort(Guid accountId)
+    {
+        var a = _accounts.FirstOrDefault(x => x.Id == accountId);
+        return a is null ? "—" : a.BankName;
+    }
+
+    private string AccountTitle(Guid accountId)
+    {
+        var a = _accounts.FirstOrDefault(x => x.Id == accountId);
+        return a is null ? accountId.ToString() : $"{a.BankName} · {a.Iban}";
     }
 
     private void ToggleSelect(Guid id, bool selected)

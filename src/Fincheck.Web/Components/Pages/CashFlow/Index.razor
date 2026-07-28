@@ -1,9 +1,10 @@
 @page "/cashflow"
 @attribute [Authorize]
-@rendermode InteractiveServer
+@rendermode FincheckRenderMode.NoPrerender
 @using Fincheck.Application.Features.CashFlow
 @using Fincheck.Application.Features.Insights
 @inject IMediator Mediator
+@inject Fincheck.Web.Tenancy.BlazorTenantInitializer TenantInitializer
 
 <PageTitle>Cash Flow</PageTitle>
 
@@ -150,6 +151,7 @@ else if (_data is not null)
     private async Task LoadAsync()
     {
         _loading = true;
+        await TenantInitializer.EnsureAsync();
         var result = await Mediator.Send(new GetCashFlowDashboardQuery());
         if (result.IsFailure)
             _error = result.Error.ToString();

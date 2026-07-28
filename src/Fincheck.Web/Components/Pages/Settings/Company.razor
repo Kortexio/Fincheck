@@ -1,0 +1,182 @@
+@page "/settings/company"
+@attribute [Authorize]
+@rendermode FincheckRenderMode.NoPrerender
+@using System.ComponentModel.DataAnnotations
+@using Fincheck.Application.Features.Tenants
+@inject IMediator Mediator
+@inject NavigationManager Navigation
+
+<PageTitle>Empresa</PageTitle>
+
+<h3 class="mb-3">Dados da empresa (PME)</h3>
+
+<ResultAlert ErrorMessage="@_error" SuccessMessage="@_success" />
+
+@if (_loading)
+{
+    <LoadingSpinner />
+}
+else if (!_hasTenant)
+{
+    <div class="callout callout-warning">
+        <h5>Empresa ainda não criada</h5>
+        <p class="mb-2">Complete o onboarding para registar a sua PME.</p>
+        <a class="btn btn-primary" href="/onboarding/tenant">Criar empresa</a>
+    </div>
+}
+else
+{
+    <div class="card" style="max-width: 720px;">
+        <div class="card-header">
+            <h3 class="card-title">Perfil da PME</h3>
+        </div>
+        <div class="card-body">
+            <EditForm Model="_model" OnValidSubmit="SaveAsync">
+                <DataAnnotationsValidator />
+                <ValidationSummary class="text-danger" />
+
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label">Nome comercial *</label>
+                        <InputText class="form-control" @bind-Value="_model.CompanyName" />
+                        <ValidationMessage For="() => _model.CompanyName" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">Razão social</label>
+                        <InputText class="form-control" @bind-Value="_model.LegalName" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">NIF</label>
+                        <InputText class="form-control" @bind-Value="_model.Nif" maxlength="9" />
+                        <ValidationMessage For="() => _model.Nif" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Telefone</label>
+                        <InputText class="form-control" @bind-Value="_model.Phone" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Email de contacto</label>
+                        <InputText class="form-control" @bind-Value="_model.ContactEmail" />
+                        <ValidationMessage For="() => _model.ContactEmail" />
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label">Morada</label>
+                        <InputText class="form-control" @bind-Value="_model.AddressLine" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Código postal</label>
+                        <InputText class="form-control" @bind-Value="_model.PostalCode" />
+                    </div>
+                    <div class="col-md-5">
+                        <label class="form-label">Cidade</label>
+                        <InputText class="form-control" @bind-Value="_model.City" />
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label">País</label>
+                        <InputText class="form-control" @bind-Value="_model.Country" maxlength="2" />
+                    </div>
+                </div>
+
+                <div class="mt-4 d-flex gap-2">
+                    <button type="submit" class="btn btn-primary" disabled="@_busy">
+                        @(_busy ? "A guardar..." : "Guardar")
+                    </button>
+                    <a class="btn btn-outline-secondary" href="/settings">Definições</a>
+                </div>
+            </EditForm>
+        </div>
+    </div>
+}
+
+@code {
+    private readonly Model _model = new();
+    private bool _loading = true;
+    private bool _hasTenant;
+    private bool _busy;
+    private string? _error;
+    private string? _success;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var result = await Mediator.Send(new GetCurrentTenantQuery());
+        if (result.IsSuccess)
+        {
+            _hasTenant = true;
+            var t = result.Value;
+            _model.CompanyName = t.Name;
+            _model.LegalName = t.LegalName ?? string.Empty;
+            _model.Nif = t.Nif ?? string.Empty;
+            _model.AddressLine = t.AddressLine ?? string.Empty;
+            _model.City = t.City ?? string.Empty;
+            _model.PostalCode = t.PostalCode ?? string.Empty;
+            _model.Country = t.Country ?? "PT";
+            _model.Phone = t.Phone ?? string.Empty;
+            _model.ContactEmail = t.ContactEmail ?? string.Empty;
+        }
+        else if (!result.Error.Code.Contains("Tenant", StringComparison.OrdinalIgnoreCase))
+        {
+            _error = result.Error.ToString();
+        }
+
+        _loading = false;
+    }
+
+    private async Task SaveAsync()
+    {
+        _busy = true;
+        _error = null;
+        _success = null;
+
+        var result = await Mediator.Send(new UpdateTenantProfileCommand(
+            _model.CompanyName,
+            NullIfEmpty(_model.LegalName),
+            NullIfEmpty(_model.Nif),
+            NullIfEmpty(_model.AddressLine),
+            NullIfEmpty(_model.City),
+            NullIfEmpty(_model.PostalCode),
+            NullIfEmpty(_model.Country) ?? "PT",
+            NullIfEmpty(_model.Phone),
+            NullIfEmpty(_model.ContactEmail)));
+
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+            _success = "Dados da empresa atualizados.";
+
+        _busy = false;
+    }
+
+    private static string? NullIfEmpty(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private sealed class Model
+    {
+        [Required(ErrorMessage = "Indique o nome comercial.")]
+        [StringLength(200)]
+        public string CompanyName { get; set; } = string.Empty;
+
+        [StringLength(200)]
+        public string LegalName { get; set; } = string.Empty;
+
+        [RegularExpression(@"^$|^\d{9}$", ErrorMessage = "NIF deve ter 9 dígitos.")]
+        public string Nif { get; set; } = string.Empty;
+
+        [StringLength(300)]
+        public string AddressLine { get; set; } = string.Empty;
+
+        [StringLength(100)]
+        public string City { get; set; } = string.Empty;
+
+        [StringLength(20)]
+        public string PostalCode { get; set; } = string.Empty;
+
+        [StringLength(2)]
+        public string Country { get; set; } = "PT";
+
+        [StringLength(40)]
+        public string Phone { get; set; } = string.Empty;
+
+        [EmailAddress(ErrorMessage = "Email inválido.")]
+        public string ContactEmail { get; set; } = string.Empty;
+    }
+}

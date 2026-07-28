@@ -1,6 +1,6 @@
 @page "/settings"
 @attribute [Authorize]
-@rendermode InteractiveServer
+@rendermode FincheckRenderMode.NoPrerender
 @using Fincheck.Application.Features.Privacy
 @using Fincheck.Application.Features.Tenants
 @inject IMediator Mediator
@@ -26,6 +26,35 @@ else if (_tenant is not null)
             <dl class="row mb-0">
                 <dt class="col-sm-3">Empresa</dt>
                 <dd class="col-sm-9">@_tenant.Name</dd>
+                <dt class="col-sm-3">Razão social</dt>
+                <dd class="col-sm-9">@(_tenant.LegalName ?? "—")</dd>
+                <dt class="col-sm-3">NIF</dt>
+                <dd class="col-sm-9">@(_tenant.Nif ?? "—")</dd>
+                <dt class="col-sm-3">Morada</dt>
+                <dd class="col-sm-9">
+                    @{
+                        var addressParts = new[] { _tenant.AddressLine, _tenant.PostalCode, _tenant.City, _tenant.Country }
+                            .Where(x => !string.IsNullOrWhiteSpace(x));
+                        var address = string.Join(", ", addressParts);
+                    }
+                    @(string.IsNullOrWhiteSpace(address) ? "—" : address)
+                </dd>
+                <dt class="col-sm-3">Contacto</dt>
+                <dd class="col-sm-9">
+                    @if (string.IsNullOrWhiteSpace(_tenant.Phone) && string.IsNullOrWhiteSpace(_tenant.ContactEmail))
+                    {
+                        <text>—</text>
+                    }
+                    else
+                    {
+                        @(_tenant.Phone ?? "")
+                        @if (!string.IsNullOrWhiteSpace(_tenant.Phone) && !string.IsNullOrWhiteSpace(_tenant.ContactEmail))
+                        {
+                            <text> · </text>
+                        }
+                        @(_tenant.ContactEmail ?? "")
+                    }
+                </dd>
                 <dt class="col-sm-3">Schema</dt>
                 <dd class="col-sm-9"><code>@_tenant.SchemaName</code></dd>
                 <dt class="col-sm-3">Plano</dt>
@@ -52,7 +81,7 @@ else if (_tenant is not null)
             </dl>
         </div>
         <div class="card-footer">
-            <a class="btn btn-outline-primary" href="/onboarding/tenant">Registar / atualizar empresa</a>
+            <a class="btn btn-primary" href="/settings/company">Editar dados da empresa</a>
             <a class="btn btn-outline-secondary ms-2" href="/Account/Manage">Gerir conta</a>
             <a class="btn btn-outline-secondary ms-2" href="/settings/audit">Auditoria de ações</a>
             <a class="btn btn-outline-secondary ms-2" href="/settings/api-keys">API Keys</a>

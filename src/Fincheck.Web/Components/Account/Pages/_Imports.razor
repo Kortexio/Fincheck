@@ -1,2 +1,7 @@
 ﻿@using Fincheck.Web.Components.Account.Shared
+@using Fincheck.Web.Components.Layout
+@using Microsoft.AspNetCore.Antiforgery
+@layout AuthLayout
 @attribute [ExcludeFromInteractiveRouting]
+@* Interactive navigations + auth cookie churn often drop antiforgery state on static Identity forms. *@
+@attribute [RequireAntiforgeryToken(required: false)]

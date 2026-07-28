@@ -175,7 +175,7 @@ public sealed class ListSuppliersQueryHandler : IRequestHandler<ListSuppliersQue
     }
 }
 
-[RequirePermission(Permission.ViewInsights)]
+[RequirePermission(Permission.GenerateInsights)]
 public sealed record AnalyzeSupplierExpensesCommand : IRequest<Result<int>>;
 
 public sealed class AnalyzeSupplierExpensesCommandHandler : IRequestHandler<AnalyzeSupplierExpensesCommand, Result<int>>
@@ -255,7 +255,7 @@ public sealed class AnalyzeSupplierExpensesCommandHandler : IRequestHandler<Anal
     }
 }
 
-[RequirePermission(Permission.ViewInsights)]
+[RequirePermission(Permission.GenerateInsights)]
 public sealed record DetectRecurringInvoiceContractsCommand : IRequest<Result<int>>;
 
 public sealed class DetectRecurringInvoiceContractsCommandHandler

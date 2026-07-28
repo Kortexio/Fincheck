@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Fincheck.Application.Abstractions;
+using Fincheck.Application.Abstractions.Models;
 using Fincheck.Application.Abstractions.Ports;
 using Fincheck.Application.Abstractions.Repositories;
 using Fincheck.Application.Authorization;
@@ -12,10 +14,15 @@ using MediatR;
 
 namespace Fincheck.Application.Features.Insights;
 
-[RequirePermission(Permission.ViewInsights)]
+[RequirePermission(Permission.GenerateInsights)]
 public sealed record GenerateWeeklyBriefingCommand : IRequest<Result<Guid>>;
 
-public sealed class GenerateWeeklyBriefingCommandHandler : IRequestHandler<GenerateWeeklyBriefingCommand, Result<Guid>>
+/// <summary>Background job entry — no interactive user; tenant must already be set on ITenantContext.</summary>
+public sealed record SystemGenerateWeeklyBriefingCommand : IRequest<Result<Guid>>;
+
+public sealed class GenerateWeeklyBriefingCommandHandler
+    : IRequestHandler<GenerateWeeklyBriefingCommand, Result<Guid>>,
+      IRequestHandler<SystemGenerateWeeklyBriefingCommand, Result<Guid>>
 {
     private readonly IAiInsightGenerator _ai;
     private readonly IAiInsightRepository _insights;
@@ -34,7 +41,13 @@ public sealed class GenerateWeeklyBriefingCommandHandler : IRequestHandler<Gener
         _uow = uow;
     }
 
-    public async Task<Result<Guid>> Handle(GenerateWeeklyBriefingCommand request, CancellationToken cancellationToken)
+    public Task<Result<Guid>> Handle(GenerateWeeklyBriefingCommand request, CancellationToken cancellationToken) =>
+        CreateBriefingAsync(cancellationToken);
+
+    public Task<Result<Guid>> Handle(SystemGenerateWeeklyBriefingCommand request, CancellationToken cancellationToken) =>
+        CreateBriefingAsync(cancellationToken);
+
+    private async Task<Result<Guid>> CreateBriefingAsync(CancellationToken cancellationToken)
     {
         if (!_tenantContext.HasTenant)
             return Result.Failure<Guid>(ApplicationErrors.Common.TenantRequired);
@@ -50,7 +63,9 @@ public sealed class GenerateWeeklyBriefingCommandHandler : IRequestHandler<Gener
             briefing.Title,
             body,
             briefing.PeriodStart,
-            briefing.PeriodEnd);
+            briefing.PeriodEnd,
+            briefing.Confidence,
+            briefing.FactsJson);
 
         await _insights.AddAsync(insight, cancellationToken);
         await _uow.SaveChangesAsync(cancellationToken);
@@ -59,7 +74,9 @@ public sealed class GenerateWeeklyBriefingCommandHandler : IRequestHandler<Gener
 }
 
 [RequirePermission(Permission.ViewInsights)]
-public sealed record ListInsightsQuery(AiInsightType? Type = null) : IRequest<Result<IReadOnlyList<InsightDto>>>;
+public sealed record ListInsightsQuery(
+    AiInsightType? Type = null,
+    bool IncludeDismissed = false) : IRequest<Result<IReadOnlyList<InsightDto>>>;
 
 public sealed class ListInsightsQueryHandler : IRequestHandler<ListInsightsQuery, Result<IReadOnlyList<InsightDto>>>
 {
@@ -77,21 +94,69 @@ public sealed class ListInsightsQueryHandler : IRequestHandler<ListInsightsQuery
         if (!_tenantContext.HasTenant)
             return Result.Failure<IReadOnlyList<InsightDto>>(ApplicationErrors.Common.TenantRequired);
 
-        var items = await _insights.ListAsync(_tenantContext.TenantId, request.Type, cancellationToken);
-        var dtos = items.Select(i => new InsightDto(
-            i.Id.Value,
-            i.Type,
-            i.Title,
-            i.Body,
-            i.GeneratedAt,
-            i.PeriodStart,
-            i.PeriodEnd)).ToList();
-
+        var items = await _insights.ListAsync(
+            _tenantContext.TenantId,
+            request.Type,
+            request.IncludeDismissed,
+            cancellationToken);
+        var dtos = items.Select(ToDto).ToList();
         return Result.Success<IReadOnlyList<InsightDto>>(dtos);
+    }
+
+    internal static InsightDto ToDto(AiInsight i) => new(
+        i.Id.Value,
+        i.Type,
+        i.Title,
+        i.Body,
+        i.GeneratedAt,
+        i.PeriodStart,
+        i.PeriodEnd,
+        i.Confidence,
+        i.Status,
+        i.FactsJson);
+}
+
+[RequirePermission(Permission.GenerateInsights)]
+public sealed record DismissInsightCommand(Guid InsightId) : IRequest<Result>;
+
+public sealed class DismissInsightCommandHandler : IRequestHandler<DismissInsightCommand, Result>
+{
+    private readonly IAiInsightRepository _insights;
+    private readonly ITenantContext _tenantContext;
+    private readonly IUnitOfWork _uow;
+    private readonly IClock _clock;
+
+    public DismissInsightCommandHandler(
+        IAiInsightRepository insights,
+        ITenantContext tenantContext,
+        IUnitOfWork uow,
+        IClock clock)
+    {
+        _insights = insights;
+        _tenantContext = tenantContext;
+        _uow = uow;
+        _clock = clock;
+    }
+
+    public async Task<Result> Handle(DismissInsightCommand request, CancellationToken cancellationToken)
+    {
+        if (!_tenantContext.HasTenant)
+            return Result.Failure(ApplicationErrors.Common.TenantRequired);
+
+        var insight = await _insights.GetByIdAsync(
+            AiInsightId.From(request.InsightId),
+            _tenantContext.TenantId,
+            cancellationToken);
+        if (insight is null)
+            return Result.Failure(Error.NotFound("Insight.NotFound", "Insight não encontrado."));
+
+        insight.Dismiss(_clock.UtcNow);
+        await _uow.SaveChangesAsync(cancellationToken);
+        return Result.Success();
     }
 }
 
-[RequirePermission(Permission.ViewInsights)]
+[RequirePermission(Permission.GenerateInsights)]
 public sealed record DetectAnomaliesCommand : IRequest<Result<int>>;
 
 public sealed class DetectAnomaliesCommandHandler : IRequestHandler<DetectAnomaliesCommand, Result<int>>
@@ -100,6 +165,7 @@ public sealed class DetectAnomaliesCommandHandler : IRequestHandler<DetectAnomal
     private readonly IBankTransactionRepository _transactions;
     private readonly IAlertRepository _alerts;
     private readonly IAiInsightRepository _insights;
+    private readonly IInsightNarrator _narrator;
     private readonly ITenantContext _tenantContext;
     private readonly IClock _clock;
     private readonly IUnitOfWork _uow;
@@ -109,6 +175,7 @@ public sealed class DetectAnomaliesCommandHandler : IRequestHandler<DetectAnomal
         IBankTransactionRepository transactions,
         IAlertRepository alerts,
         IAiInsightRepository insights,
+        IInsightNarrator narrator,
         ITenantContext tenantContext,
         IClock clock,
         IUnitOfWork uow)
@@ -117,6 +184,7 @@ public sealed class DetectAnomaliesCommandHandler : IRequestHandler<DetectAnomal
         _transactions = transactions;
         _alerts = alerts;
         _insights = insights;
+        _narrator = narrator;
         _tenantContext = tenantContext;
         _clock = clock;
         _uow = uow;
@@ -129,6 +197,7 @@ public sealed class DetectAnomaliesCommandHandler : IRequestHandler<DetectAnomal
 
         var anomalies = await _ai.DetectAnomaliesAsync(_tenantContext.TenantId, cancellationToken);
         var count = 0;
+        var factsItems = new List<AnomalyFactsItem>();
 
         foreach (var anomaly in anomalies)
         {
@@ -141,23 +210,53 @@ public sealed class DetectAnomaliesCommandHandler : IRequestHandler<DetectAnomal
                 Alert.Create(
                     _tenantContext.TenantId,
                     AlertSeverity.Warning,
-                    "Suspicious transaction",
+                    "Transação suspeita",
                     anomaly.Reason),
                 cancellationToken);
 
+            factsItems.Add(new AnomalyFactsItem(
+                anomaly.TransactionId.Value,
+                anomaly.Description ?? tx.Description,
+                anomaly.Amount ?? Math.Abs(tx.Amount.Amount),
+                anomaly.Average30d ?? 0m,
+                anomaly.Average30d is > 0
+                    ? (anomaly.Amount ?? Math.Abs(tx.Amount.Amount)) / anomaly.Average30d.Value
+                    : 0m,
+                anomaly.Reason));
             count++;
         }
 
         if (count > 0)
         {
+            var end = _clock.Today;
+            var start = end.AddDays(-30);
+            var facts = new AnomalyFacts(
+                start,
+                end,
+                factsItems.FirstOrDefault()?.Average30d ?? 0m,
+                factsItems);
+            var factsJson = JsonSerializer.Serialize(facts);
+            var fallbackTitle = $"{count} anomalia(s) detetada(s)";
+            var fallbackBody = string.Join(
+                "\n",
+                factsItems.Select(i => $"• {i.Description}: {i.Amount:0.00} EUR ({i.Reason})"));
+            var narrative = await _narrator.NarrateAsync(
+                AiInsightType.AnomalyDetection,
+                factsJson,
+                fallbackTitle,
+                fallbackBody,
+                cancellationToken);
+
             await _insights.AddAsync(
                 AiInsight.Create(
                     _tenantContext.TenantId,
                     AiInsightType.AnomalyDetection,
-                    $"{count} anomalies detected",
-                    $"Detected {count} anomalous transactions.",
-                    _clock.Today.AddDays(-7),
-                    _clock.Today),
+                    narrative?.Title ?? fallbackTitle,
+                    narrative?.Body ?? fallbackBody,
+                    start,
+                    end,
+                    narrative?.Confidence ?? 82m,
+                    factsJson),
                 cancellationToken);
         }
 
@@ -166,7 +265,7 @@ public sealed class DetectAnomaliesCommandHandler : IRequestHandler<DetectAnomal
     }
 }
 
-[RequirePermission(Permission.ViewInsights)]
+[RequirePermission(Permission.GenerateInsights)]
 public sealed record AnalyzeExpensesCommand(DateOnly? From = null, DateOnly? To = null) : IRequest<Result<Guid>>;
 
 public sealed class AnalyzeExpensesCommandHandler : IRequestHandler<AnalyzeExpensesCommand, Result<Guid>>
@@ -215,7 +314,9 @@ public sealed class AnalyzeExpensesCommandHandler : IRequestHandler<AnalyzeExpen
             analysis.Title,
             body,
             from,
-            to);
+            to,
+            analysis.Confidence,
+            analysis.FactsJson);
 
         await _insights.AddAsync(insight, cancellationToken);
         await _uow.SaveChangesAsync(cancellationToken);
@@ -223,7 +324,7 @@ public sealed class AnalyzeExpensesCommandHandler : IRequestHandler<AnalyzeExpen
     }
 }
 
-[RequirePermission(Permission.ViewInsights)]
+[RequirePermission(Permission.GenerateInsights)]
 public sealed record DetectRecurringPaymentsCommand : IRequest<Result<int>>;
 
 public sealed class DetectRecurringPaymentsCommandHandler : IRequestHandler<DetectRecurringPaymentsCommand, Result<int>>
@@ -266,7 +367,7 @@ public sealed class DetectRecurringPaymentsCommandHandler : IRequestHandler<Dete
             AiInsight.Create(
                 _tenantContext.TenantId,
                 AiInsightType.RecurringPayment,
-                $"{recurring.Count} recurring payment(s) detected",
+                $"{recurring.Count} pagamento(s) recorrente(s)",
                 body,
                 _clock.Today.AddDays(-90),
                 _clock.Today),
@@ -277,7 +378,7 @@ public sealed class DetectRecurringPaymentsCommandHandler : IRequestHandler<Dete
     }
 }
 
-[RequirePermission(Permission.ViewInsights)]
+[RequirePermission(Permission.GenerateInsights)]
 public sealed record GenerateRecommendationsCommand : IRequest<Result<Guid>>;
 
 public sealed class GenerateRecommendationsCommandHandler : IRequestHandler<GenerateRecommendationsCommand, Result<Guid>>
@@ -312,7 +413,7 @@ public sealed class GenerateRecommendationsCommandHandler : IRequestHandler<Gene
         var insight = AiInsight.Create(
             _tenantContext.TenantId,
             AiInsightType.Recommendation,
-            $"{items.Count} action recommendation(s)",
+            $"{items.Count} recomendação(ões)",
             body,
             _clock.Today.AddDays(-30),
             _clock.Today);
@@ -323,7 +424,7 @@ public sealed class GenerateRecommendationsCommandHandler : IRequestHandler<Gene
     }
 }
 
-[RequirePermission(Permission.ViewInsights)]
+[RequirePermission(Permission.GenerateInsights)]
 public sealed record AssessInsolvencyRiskCommand : IRequest<Result<Guid>>;
 
 public sealed class AssessInsolvencyRiskCommandHandler : IRequestHandler<AssessInsolvencyRiskCommand, Result<Guid>>
@@ -360,10 +461,11 @@ public sealed class AssessInsolvencyRiskCommandHandler : IRequestHandler<AssessI
         var insight = AiInsight.Create(
             _tenantContext.TenantId,
             AiInsightType.InsolvencyRisk,
-            $"Insolvency risk: {risk.Level}",
+            $"Risco de insolvência: {risk.Level}",
             body,
             _clock.Today.AddDays(-30),
-            _clock.Today);
+            _clock.Today,
+            Math.Clamp(risk.Score, 0, 100));
 
         await _insights.AddAsync(insight, cancellationToken);
         await _uow.SaveChangesAsync(cancellationToken);
@@ -371,7 +473,7 @@ public sealed class AssessInsolvencyRiskCommandHandler : IRequestHandler<AssessI
     }
 }
 
-[RequirePermission(Permission.ViewInsights)]
+[RequirePermission(Permission.GenerateInsights)]
 public sealed record GenerateNegotiationSuggestionsCommand : IRequest<Result<int>>;
 
 public sealed class GenerateNegotiationSuggestionsCommandHandler
@@ -432,7 +534,7 @@ public sealed class GenerateNegotiationSuggestionsCommandHandler
     }
 }
 
-[RequirePermission(Permission.ViewInsights)]
+[RequirePermission(Permission.GenerateInsights)]
 public sealed record ComparePeriodsCommand(bool YearOverYear = false) : IRequest<Result<Guid>>;
 
 public sealed class ComparePeriodsCommandHandler : IRequestHandler<ComparePeriodsCommand, Result<Guid>>

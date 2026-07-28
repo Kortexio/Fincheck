@@ -22,6 +22,44 @@ public sealed class RegisterTenantCommandValidator : AbstractValidator<RegisterT
         RuleFor(x => x.OwnerPassword)
             .NotEmpty().WithMessage("Owner password is required.")
             .MinimumLength(8).WithMessage("Password must be at least 8 characters.");
+
+        RuleFor(x => x.Nif)
+            .Matches(@"^\d{9}$").WithMessage("NIF deve ter 9 dígitos.")
+            .When(x => !string.IsNullOrWhiteSpace(x.Nif));
+
+        RuleFor(x => x.LegalName).MaximumLength(200);
+        RuleFor(x => x.AddressLine).MaximumLength(300);
+        RuleFor(x => x.City).MaximumLength(100);
+        RuleFor(x => x.PostalCode).MaximumLength(20);
+        RuleFor(x => x.Country).MaximumLength(2);
+        RuleFor(x => x.Phone).MaximumLength(40);
+        RuleFor(x => x.ContactEmail)
+            .EmailAddress().WithMessage("Email de contacto inválido.")
+            .When(x => !string.IsNullOrWhiteSpace(x.ContactEmail));
+    }
+}
+
+public sealed class UpdateTenantProfileCommandValidator : AbstractValidator<UpdateTenantProfileCommand>
+{
+    public UpdateTenantProfileCommandValidator()
+    {
+        RuleFor(x => x.CompanyName)
+            .NotEmpty().WithMessage("Company name is required.")
+            .MaximumLength(200);
+
+        RuleFor(x => x.Nif)
+            .Matches(@"^\d{9}$").WithMessage("NIF deve ter 9 dígitos.")
+            .When(x => !string.IsNullOrWhiteSpace(x.Nif));
+
+        RuleFor(x => x.LegalName).MaximumLength(200);
+        RuleFor(x => x.AddressLine).MaximumLength(300);
+        RuleFor(x => x.City).MaximumLength(100);
+        RuleFor(x => x.PostalCode).MaximumLength(20);
+        RuleFor(x => x.Country).MaximumLength(2);
+        RuleFor(x => x.Phone).MaximumLength(40);
+        RuleFor(x => x.ContactEmail)
+            .EmailAddress().WithMessage("Email de contacto inválido.")
+            .When(x => !string.IsNullOrWhiteSpace(x.ContactEmail));
     }
 }
 

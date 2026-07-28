@@ -77,6 +77,7 @@ public static class DependencyInjection
         });
 
         services.AddHttpContextAccessor();
+        services.AddScoped<IDbWorkSerializer, CircuitDbWorkSerializer>();
         services.AddScoped<IClock, SystemClock>();
         services.AddScoped<TenantContext>();
         services.AddScoped<ITenantContext>(sp => sp.GetRequiredService<TenantContext>());
@@ -92,6 +93,10 @@ public static class DependencyInjection
         services.AddScoped<TenantRepository>();
         services.AddScoped<ITenantRepository>(sp => sp.GetRequiredService<TenantRepository>());
         services.AddScoped<IChangeSync>(sp => sp.GetRequiredService<TenantRepository>());
+
+        services.AddScoped<CompanyRepository>();
+        services.AddScoped<ICompanyRepository>(sp => sp.GetRequiredService<CompanyRepository>());
+        services.AddScoped<IChangeSync>(sp => sp.GetRequiredService<CompanyRepository>());
 
         services.AddScoped<MembershipRepository>();
         services.AddScoped<IMembershipRepository>(sp => sp.GetRequiredService<MembershipRepository>());
@@ -133,7 +138,9 @@ public static class DependencyInjection
         services.AddScoped<IDocumentRepository>(sp => sp.GetRequiredService<DocumentRepository>());
         services.AddScoped<IChangeSync>(sp => sp.GetRequiredService<DocumentRepository>());
 
-        services.AddScoped<IAiInsightRepository, AiInsightRepository>();
+        services.AddScoped<AiInsightRepository>();
+        services.AddScoped<IAiInsightRepository>(sp => sp.GetRequiredService<AiInsightRepository>());
+        services.AddScoped<IChangeSync>(sp => sp.GetRequiredService<AiInsightRepository>());
 
         services.AddScoped<AlertRuleRepository>();
         services.AddScoped<IAlertRuleRepository>(sp => sp.GetRequiredService<AlertRuleRepository>());
@@ -187,11 +194,13 @@ public static class DependencyInjection
         services.AddScoped<DemoAiInsightGenerator>();
         services.AddScoped<DemoCategorizer>();
         services.AddScoped<DemoFinancialChat>();
+        services.AddScoped<PassthroughInsightNarrator>();
         if (demoAi)
         {
             services.AddScoped<IAiInsightGenerator>(sp => sp.GetRequiredService<DemoAiInsightGenerator>());
             services.AddScoped<ICategorizer>(sp => sp.GetRequiredService<DemoCategorizer>());
             services.AddScoped<IFinancialChat>(sp => sp.GetRequiredService<DemoFinancialChat>());
+            services.AddScoped<IInsightNarrator>(sp => sp.GetRequiredService<PassthroughInsightNarrator>());
         }
         else
         {
@@ -201,6 +210,8 @@ public static class DependencyInjection
             services.AddScoped<ICategorizer>(sp => sp.GetRequiredService<OllamaCategorizer>());
             services.AddHttpClient<OllamaFinancialChat>();
             services.AddScoped<IFinancialChat>(sp => sp.GetRequiredService<OllamaFinancialChat>());
+            services.AddHttpClient<OllamaInsightNarrator>();
+            services.AddScoped<IInsightNarrator>(sp => sp.GetRequiredService<OllamaInsightNarrator>());
         }
 
         services.AddSingleton<DemoFxRateProvider>();
@@ -236,15 +247,22 @@ public static class DependencyInjection
 
         services.AddScoped<IPdfTextExtractor, PdfTextExtractor>();
         services.AddScoped<DemoDocumentParser>();
+        services.AddScoped<DemoBankStatementParser>();
         if (demoAi)
+        {
             services.AddScoped<IDocumentParser>(sp => sp.GetRequiredService<DemoDocumentParser>());
+            services.AddScoped<IBankStatementParser>(sp => sp.GetRequiredService<DemoBankStatementParser>());
+        }
         else
         {
             services.AddHttpClient<OllamaDocumentParser>();
             services.AddScoped<IDocumentParser>(sp => sp.GetRequiredService<OllamaDocumentParser>());
+            services.AddHttpClient<OllamaBankStatementParser>();
+            services.AddScoped<IBankStatementParser>(sp => sp.GetRequiredService<OllamaBankStatementParser>());
         }
         services.AddScoped<IDocumentNormalizer, DocumentNormalizer>();
         services.AddScoped<IReviewQueue, ReviewQueue>();
+        services.AddSingleton<IDocumentBlobStore, LocalDocumentBlobStore>();
         services.AddScoped<IReportExporter, ReportExporter>();
 
         services.AddScoped<DemoNifValidator>();

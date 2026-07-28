@@ -39,7 +39,8 @@ public sealed class PublicListAccountsQueryHandler
             a.BankName,
             a.Currency.ToString(),
             a.Balance.Amount,
-            a.LastSyncedAt)).ToList();
+            a.LastSyncedAt,
+            a.Swift?.Value)).ToList();
 
         return Result.Success<IReadOnlyList<BankAccountDto>>(dtos);
     }

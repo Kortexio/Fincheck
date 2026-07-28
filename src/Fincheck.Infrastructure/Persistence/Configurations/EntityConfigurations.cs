@@ -16,6 +16,25 @@ internal sealed class TenantConfiguration : IEntityTypeConfiguration<TenantEntit
     }
 }
 
+internal sealed class CompanyConfiguration : IEntityTypeConfiguration<CompanyEntity>
+{
+    public void Configure(EntityTypeBuilder<CompanyEntity> b)
+    {
+        b.ToTable("Companies");
+        b.HasKey(x => x.Id);
+        b.Property(x => x.Name).HasMaxLength(200).IsRequired();
+        b.Property(x => x.LegalName).HasMaxLength(200);
+        b.Property(x => x.Nif).HasMaxLength(20);
+        b.Property(x => x.AddressLine).HasMaxLength(300);
+        b.Property(x => x.City).HasMaxLength(100);
+        b.Property(x => x.PostalCode).HasMaxLength(20);
+        b.Property(x => x.Country).HasMaxLength(2);
+        b.Property(x => x.Phone).HasMaxLength(40);
+        b.Property(x => x.ContactEmail).HasMaxLength(320);
+        b.HasIndex(x => x.TenantId).IsUnique();
+    }
+}
+
 internal sealed class MembershipConfiguration : IEntityTypeConfiguration<MembershipEntity>
 {
     public void Configure(EntityTypeBuilder<MembershipEntity> b)
@@ -70,9 +89,12 @@ internal sealed class BankAccountConfiguration : IEntityTypeConfiguration<BankAc
         b.ToTable("BankAccounts");
         b.HasKey(x => x.Id);
         b.Property(x => x.Iban).HasMaxLength(34).IsRequired();
+        b.Property(x => x.Swift).HasMaxLength(11);
+        b.Property(x => x.ExternalAccountId).HasMaxLength(200);
         b.Property(x => x.BankName).HasMaxLength(200).IsRequired();
         b.Property(x => x.BalanceAmount).HasPrecision(18, 2);
         b.HasIndex(x => x.TenantId);
+        b.HasIndex(x => new { x.TenantId, x.ExternalAccountId });
     }
 }
 
@@ -137,9 +159,12 @@ internal sealed class DocumentConfiguration : IEntityTypeConfiguration<DocumentE
         b.HasKey(x => x.Id);
         b.Property(x => x.FileName).HasMaxLength(260).IsRequired();
         b.Property(x => x.SourceEmailId).HasMaxLength(200);
+        b.Property(x => x.StoragePath).HasMaxLength(500);
+        b.Property(x => x.ContentHash).HasMaxLength(64);
         b.Property(x => x.Confidence).HasPrecision(5, 2);
         b.Property(x => x.ExtractionJson).HasColumnType("text");
         b.HasIndex(x => new { x.TenantId, x.Status });
+        b.HasIndex(x => new { x.TenantId, x.ContentHash });
     }
 }
 
@@ -150,7 +175,10 @@ internal sealed class AiInsightConfiguration : IEntityTypeConfiguration<AiInsigh
         b.ToTable("AiInsights");
         b.HasKey(x => x.Id);
         b.Property(x => x.Title).HasMaxLength(200).IsRequired();
+        b.Property(x => x.Confidence).HasPrecision(5, 2);
+        b.Property(x => x.FactsJson).HasColumnType("text");
         b.HasIndex(x => new { x.TenantId, x.Type, x.GeneratedAt });
+        b.HasIndex(x => new { x.TenantId, x.Status });
     }
 }
 

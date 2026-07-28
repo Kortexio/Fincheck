@@ -1,6 +1,6 @@
 @page "/dashboard/executive"
 @attribute [Authorize]
-@rendermode InteractiveServer
+@rendermode FincheckRenderMode.NoPrerender
 @using Fincheck.Application.Features.Dashboard
 @inject IMediator Mediator
 @inject Fincheck.Web.Tenancy.BlazorTenantInitializer TenantInitializer

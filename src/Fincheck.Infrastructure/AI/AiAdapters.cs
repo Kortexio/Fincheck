@@ -17,21 +17,26 @@ namespace Fincheck.Infrastructure.AI;
 
 public sealed class DemoAiInsightGenerator : IAiInsightGenerator
 {
+    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = false };
+
     private readonly IBankTransactionRepository _transactions;
     private readonly IBankAccountRepository _accounts;
     private readonly ISupplierRepository _suppliers;
     private readonly IInvoiceRepository _invoices;
+    private readonly ICategoryRepository _categories;
 
     public DemoAiInsightGenerator(
         IBankTransactionRepository transactions,
         IBankAccountRepository accounts,
         ISupplierRepository suppliers,
-        IInvoiceRepository invoices)
+        IInvoiceRepository invoices,
+        ICategoryRepository categories)
     {
         _transactions = transactions;
         _accounts = accounts;
         _suppliers = suppliers;
         _invoices = invoices;
+        _categories = categories;
     }
 
     public async Task<FinancialBriefing> GenerateWeeklyBriefingAsync(TenantId tenantId, CancellationToken ct = default)
@@ -41,26 +46,63 @@ public sealed class DemoAiInsightGenerator : IAiInsightGenerator
         var txs = await _transactions.ListByPeriodAsync(tenantId, start, end, ct);
         var expenses = txs.Where(t => t.Amount.Amount < 0).Sum(t => Math.Abs(t.Amount.Amount));
         var income = txs.Where(t => t.Amount.Amount > 0).Sum(t => t.Amount.Amount);
+        var net = income - expenses;
+        var accounts = await _accounts.ListByTenantAsync(tenantId, ct);
+        var balance = accounts.Sum(a => a.Balance.Amount);
+        var pending = await _invoices.ListAsync(tenantId, InvoiceStatus.Approved, null, ct);
+        var pendingDue = pending.Where(i => i.DueDate <= end.AddDays(14)).ToList();
+        var topCats = await BuildTopCategoriesAsync(tenantId, txs.Where(t => t.Amount.Amount < 0).ToList(), ct);
 
+        var facts = new WeeklyBriefingFacts(
+            start, end, income, expenses, net, txs.Count, balance,
+            pendingDue.Count, pendingDue.Sum(i => i.Total.Amount), topCats);
+        var factsJson = JsonSerializer.Serialize(facts, JsonOptions);
+
+        var highlights = new List<string>
+        {
+            $"Movimento líquido: {net:0.00} EUR",
+            $"Saldo total contas: {balance:0.00} EUR",
+            txs.Count == 0
+                ? "Sem movimentos no período."
+                : $"{txs.Count} movimentos ({txs.Count(t => t.Amount.Amount < 0)} débitos)."
+        };
+        if (pendingDue.Count > 0)
+            highlights.Add($"{pendingDue.Count} fatura(s) aprovada(s) a vencer em 14 dias ({pendingDue.Sum(i => i.Total.Amount):0.00} EUR).");
+        foreach (var c in topCats.Take(3))
+            highlights.Add($"Despesa {c.CategoryName}: {c.Amount:0.00} EUR");
+
+        var confidence = txs.Count >= 5 ? 85m : txs.Count >= 1 ? 70m : 55m;
         return new FinancialBriefing(
-            "Weekly financial briefing (demo)",
-            $"In the last 7 days you had {income:0.00} income and {expenses:0.00} expenses across {txs.Count} transactions.",
+            "Briefing financeiro semanal",
+            $"Nos últimos 7 dias: receitas {income:0.00} EUR, despesas {expenses:0.00} EUR (líquido {net:0.00} EUR) em {txs.Count} movimentos.",
             start,
             end,
-            [
-                $"Net cash movement: {(income - expenses):0.00}",
-                txs.Count == 0 ? "No transactions in period." : $"Largest outflow count: {txs.Count(t => t.Amount.Amount < 0)}"
-            ]);
+            highlights,
+            confidence,
+            factsJson);
     }
 
     public async Task<IReadOnlyList<AnomalyDetectionResult>> DetectAnomaliesAsync(TenantId tenantId, CancellationToken ct = default)
     {
         var end = DateOnly.FromDateTime(DateTime.UtcNow);
-        var txs = await _transactions.ListByPeriodAsync(tenantId, end.AddDays(-30), end, ct);
-        var avg = txs.Where(t => t.Amount.Amount < 0).Select(t => Math.Abs(t.Amount.Amount)).DefaultIfEmpty(0).Average();
-        return txs
-            .Where(t => t.Amount.Amount < 0 && Math.Abs(t.Amount.Amount) > avg * 3 && avg > 0)
-            .Select(t => new AnomalyDetectionResult(t.Id, "Amount significantly above recent average.", 0.82m))
+        var start = end.AddDays(-30);
+        var txs = await _transactions.ListByPeriodAsync(tenantId, start, end, ct);
+        var outflows = txs.Where(t => t.Amount.Amount < 0).ToList();
+        var avg = outflows.Select(t => Math.Abs(t.Amount.Amount)).DefaultIfEmpty(0).Average();
+        return outflows
+            .Where(t => avg > 0 && Math.Abs(t.Amount.Amount) > avg * 3)
+            .Select(t =>
+            {
+                var amount = Math.Abs(t.Amount.Amount);
+                var ratio = avg > 0 ? amount / (decimal)avg : 0m;
+                return new AnomalyDetectionResult(
+                    t.Id,
+                    $"Débito {amount:0.00} EUR ({ratio:0.0}× a média de {avg:0.00} EUR).",
+                    82m,
+                    t.Description,
+                    amount,
+                    (decimal)avg);
+            })
             .ToList();
     }
 
@@ -69,21 +111,36 @@ public sealed class DemoAiInsightGenerator : IAiInsightGenerator
         var txs = await _transactions.ListByPeriodAsync(tenantId, from, to, ct);
         var expenses = txs.Where(t => t.Amount.Amount < 0).ToList();
         var total = expenses.Sum(t => Math.Abs(t.Amount.Amount));
-        var shares = expenses
+        var shares = await BuildTopCategoriesAsync(tenantId, expenses, ct);
+        var facts = new ExpenseAnalysisFacts(from, to, total, shares);
+        var factsJson = JsonSerializer.Serialize(facts, JsonOptions);
+        var confidence = expenses.Count >= 5 ? 80m : expenses.Count >= 1 ? 65m : 50m;
+
+        return new ExpenseAnalysisResult(
+            "Análise de despesas",
+            $"Despesas totais {total:0.00} EUR entre {from:yyyy-MM-dd} e {to:yyyy-MM-dd}.",
+            shares,
+            confidence,
+            factsJson);
+    }
+
+    private async Task<IReadOnlyList<CategoryExpenseShare>> BuildTopCategoriesAsync(
+        TenantId tenantId,
+        IReadOnlyList<BankTransaction> expenses,
+        CancellationToken ct)
+    {
+        var categories = await _categories.ListByTenantAsync(tenantId, ct);
+        var names = categories.ToDictionary(c => c.Id.Value, c => c.Name);
+        return expenses
             .GroupBy(t => t.CategoryId?.Value)
             .Select(g => new CategoryExpenseShare(
                 g.Key.HasValue ? CategoryId.From(g.Key.Value) : null,
-                g.Key.HasValue ? "Category" : "Uncategorized",
+                g.Key.HasValue && names.TryGetValue(g.Key.Value, out var n) ? n : "Sem categoria",
                 g.Sum(x => Math.Abs(x.Amount.Amount)),
                 Currency.EUR))
             .OrderByDescending(x => x.Amount)
             .Take(5)
             .ToList();
-
-        return new ExpenseAnalysisResult(
-            "Expense analysis (demo)",
-            $"Total expenses {total:0.00} EUR between {from} and {to}.",
-            shares);
     }
 
     public async Task<CashFlowForecastResult> ForecastCashFlowAsync(TenantId tenantId, int horizonDays, CancellationToken ct = default)
@@ -455,25 +512,70 @@ public sealed class OllamaInsightGenerator : IAiInsightGenerator
 
     public async Task<FinancialBriefing> GenerateWeeklyBriefingAsync(TenantId tenantId, CancellationToken ct = default)
     {
+        var baseline = await _fallback.GenerateWeeklyBriefingAsync(tenantId, ct);
+        if (string.IsNullOrWhiteSpace(baseline.FactsJson))
+            return baseline;
+
         try
         {
-            var prompt = $"Generate a short weekly financial briefing for tenant {tenantId.Value}.";
+            var prompt =
+                "És um CFO assistant para PMEs portuguesas. Com base APENAS nestes factos JSON, escreve um briefing semanal em português. " +
+                "NÃO inventes números. Responde JSON: {\"title\":\"...\",\"body\":\"...\"} onde body tem 2-4 parágrafos curtos e bullets.\n\n" +
+                baseline.FactsJson;
             var text = await GenerateTextAsync(prompt, ct);
-            var end = DateOnly.FromDateTime(DateTime.UtcNow);
-            return new FinancialBriefing("Weekly briefing", text, end.AddDays(-7), end, [text]);
+            var parsed = TryParseTitleBody(text);
+            if (parsed is null)
+                return baseline;
+
+            var highlights = baseline.Highlights;
+            return baseline with
+            {
+                Title = parsed.Value.Title,
+                Summary = parsed.Value.Body,
+                Highlights = highlights,
+                Confidence = Math.Max(baseline.Confidence, 75m)
+            };
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Ollama briefing failed; using demo fallback.");
-            return await _fallback.GenerateWeeklyBriefingAsync(tenantId, ct);
+            _logger.LogWarning(ex, "Ollama briefing failed; using heuristic fallback.");
+            return baseline;
         }
     }
 
-    public Task<IReadOnlyList<AnomalyDetectionResult>> DetectAnomaliesAsync(TenantId tenantId, CancellationToken ct = default) =>
-        _fallback.DetectAnomaliesAsync(tenantId, ct);
+    public async Task<IReadOnlyList<AnomalyDetectionResult>> DetectAnomaliesAsync(TenantId tenantId, CancellationToken ct = default) =>
+        await _fallback.DetectAnomaliesAsync(tenantId, ct);
 
-    public Task<ExpenseAnalysisResult> AnalyzeExpensesAsync(TenantId tenantId, DateOnly from, DateOnly to, CancellationToken ct = default) =>
-        _fallback.AnalyzeExpensesAsync(tenantId, from, to, ct);
+    public async Task<ExpenseAnalysisResult> AnalyzeExpensesAsync(TenantId tenantId, DateOnly from, DateOnly to, CancellationToken ct = default)
+    {
+        var baseline = await _fallback.AnalyzeExpensesAsync(tenantId, from, to, ct);
+        if (string.IsNullOrWhiteSpace(baseline.FactsJson))
+            return baseline;
+
+        try
+        {
+            var prompt =
+                "És um analista financeiro. Com base APENAS nestes factos JSON de despesas, escreve um resumo em português com recomendações práticas. " +
+                "NÃO inventes valores. Responde JSON: {\"title\":\"...\",\"body\":\"...\"}.\n\n" +
+                baseline.FactsJson;
+            var text = await GenerateTextAsync(prompt, ct);
+            var parsed = TryParseTitleBody(text);
+            if (parsed is null)
+                return baseline;
+
+            return baseline with
+            {
+                Title = parsed.Value.Title,
+                Summary = parsed.Value.Body,
+                Confidence = Math.Max(baseline.Confidence, 75m)
+            };
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Ollama expense analysis failed; using heuristic fallback.");
+            return baseline;
+        }
+    }
 
     public async Task<CashFlowForecastResult> ForecastCashFlowAsync(TenantId tenantId, int horizonDays, CancellationToken ct = default)
     {
@@ -696,6 +798,43 @@ public sealed class OllamaInsightGenerator : IAiInsightGenerator
         if (start < 0 || end <= start)
             return null;
 
+        return trimmed[start..(end + 1)];
+    }
+
+    private static (string Title, string Body)? TryParseTitleBody(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return null;
+
+        var json = ExtractJsonObject(text) ?? ExtractJsonArray(text);
+        // Prefer object
+        json = ExtractJsonObject(text);
+        if (json is null)
+            return null;
+
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            var title = root.TryGetProperty("title", out var t) ? t.GetString() : null;
+            var body = root.TryGetProperty("body", out var b) ? b.GetString() : null;
+            if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(body))
+                return null;
+            return (title.Trim(), body.Trim());
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static string? ExtractJsonObject(string text)
+    {
+        var trimmed = text.Trim();
+        var start = trimmed.IndexOf('{');
+        var end = trimmed.LastIndexOf('}');
+        if (start < 0 || end <= start)
+            return null;
         return trimmed[start..(end + 1)];
     }
 

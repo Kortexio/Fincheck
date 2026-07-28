@@ -1,16 +1,12 @@
-const CACHE_NAME = "fincheck-shell-v1";
-const SHELL = [
-  "/",
-  "/dashboard",
+const CACHE_NAME = "fincheck-shell-v2";
+const STATIC_SHELL = [
   "/favicon.png",
-  "/manifest.webmanifest",
-  "/css/fincheck.css",
-  "/app.css"
+  "/manifest.webmanifest"
 ];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL).catch(() => undefined))
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_SHELL).catch(() => undefined))
   );
   self.skipWaiting();
 });
@@ -19,15 +15,49 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
       Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-    )
+    ).then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
+
+function isNavigationRequest(request) {
+  return request.mode === "navigate" ||
+    (request.method === "GET" && request.headers.get("accept")?.includes("text/html"));
+}
+
+function isStaticAsset(url) {
+  return url.pathname.startsWith("/_framework/") ||
+    url.pathname.startsWith("/lib/") ||
+    url.pathname.startsWith("/css/") ||
+    url.pathname.startsWith("/js/") ||
+    url.pathname.endsWith(".css") ||
+    url.pathname.endsWith(".js") ||
+    url.pathname.endsWith(".woff2") ||
+    url.pathname.endsWith(".png") ||
+    url.pathname.endsWith(".webmanifest");
+}
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
+
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return;
+
+  // Never cache HTML / Blazor navigations — they are auth-sensitive (e.g. /dashboard).
+  if (isNavigationRequest(event.request) || !isStaticAsset(url)) {
+    event.respondWith(fetch(event.request));
+    return;
+  }
+
   event.respondWith(
-    caches.match(event.request).then((cached) => cached || fetch(event.request))
+    caches.open(CACHE_NAME).then(async (cache) => {
+      const cached = await cache.match(event.request);
+      if (cached) return cached;
+      const response = await fetch(event.request);
+      if (response.ok) {
+        cache.put(event.request, response.clone());
+      }
+      return response;
+    }).catch(() => fetch(event.request))
   );
 });
 

@@ -9,12 +9,13 @@
 @inject IEmailSender<ApplicationUser> EmailSender
 @inject NavigationManager NavigationManager
 @inject IdentityRedirectManager RedirectManager
+@inject IWebHostEnvironment Env
 
-<PageTitle>Confirmação de registo</PageTitle>
+<PageTitle>Confirma&ccedil;&atilde;o de registo</PageTitle>
 
 <div class="card">
     <div class="card-body login-card-body">
-        <h1 class="h4 mb-3">Confirmação de registo</h1>
+        <h1 class="h4 mb-3">Confirma&ccedil;&atilde;o de registo</h1>
         <StatusMessage Message="@statusMessage" />
 
         @if (emailConfirmationLink is not null)
@@ -24,14 +25,14 @@
                 <a href="@emailConfirmationLink">Confirmar email</a>
             </p>
             <p class="mb-0">
-                Depois de confirmar, <a href="/onboarding/tenant">registe a sua empresa</a> para começar.
+                Depois de confirmar, <a href="/onboarding/tenant">registe a sua empresa</a> para come&ccedil;ar.
             </p>
         }
         else
         {
             <p role="alert">Verifique o seu email para confirmar a conta.</p>
             <p class="mb-0">
-                Após a confirmação, <a href="/onboarding/tenant">complete o onboarding</a>.
+                Ap&oacute;s a confirma&ccedil;&atilde;o, <a href="/onboarding/tenant">complete o onboarding</a>.
             </p>
         }
     </div>
@@ -61,11 +62,10 @@
         if (user is null)
         {
             HttpContext.Response.StatusCode = StatusCodes.Status404NotFound;
-            statusMessage = "Error finding user for unspecified email";
+            statusMessage = "N\u00e3o foi encontrado utilizador para este email.";
         }
-        else if (EmailSender is IdentityNoOpEmailSender)
+        else if (EmailSender is IdentityNoOpEmailSender || Env.IsDevelopment())
         {
-            // Once you add a real email sender, you should remove this code that lets you confirm the account
             var userId = await UserManager.GetUserIdAsync(user);
             var code = await UserManager.GenerateEmailConfirmationTokenAsync(user);
             code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(code));

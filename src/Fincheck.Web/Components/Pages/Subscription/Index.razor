@@ -1,6 +1,6 @@
 @page "/subscription"
 @attribute [Authorize]
-@rendermode InteractiveServer
+@rendermode FincheckRenderMode.NoPrerender
 @using Fincheck.Application.Features.Subscriptions
 @inject IMediator Mediator
 @inject NavigationManager Navigation

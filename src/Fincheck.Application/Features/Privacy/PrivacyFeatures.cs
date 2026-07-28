@@ -101,6 +101,7 @@ public sealed class AnonymizeTenantDataCommandHandler : IRequestHandler<Anonymiz
     private readonly IMembershipRepository _memberships;
     private readonly ISupplierRepository _suppliers;
     private readonly ITenantRepository _tenants;
+    private readonly ICompanyRepository _companies;
     private readonly ITenantContext _tenantContext;
     private readonly IClock _clock;
     private readonly IUnitOfWork _uow;
@@ -110,6 +111,7 @@ public sealed class AnonymizeTenantDataCommandHandler : IRequestHandler<Anonymiz
         IMembershipRepository memberships,
         ISupplierRepository suppliers,
         ITenantRepository tenants,
+        ICompanyRepository companies,
         ITenantContext tenantContext,
         IClock clock,
         IUnitOfWork uow)
@@ -118,6 +120,7 @@ public sealed class AnonymizeTenantDataCommandHandler : IRequestHandler<Anonymiz
         _memberships = memberships;
         _suppliers = suppliers;
         _tenants = tenants;
+        _companies = companies;
         _tenantContext = tenantContext;
         _clock = clock;
         _uow = uow;
@@ -144,6 +147,9 @@ public sealed class AnonymizeTenantDataCommandHandler : IRequestHandler<Anonymiz
         var memberships = await _memberships.ListByTenantAsync(tenantId, cancellationToken);
         foreach (var membership in memberships)
             membership.Anonymize();
+
+        var company = await _companies.GetByTenantAsync(tenantId, cancellationToken);
+        company?.Anonymize();
 
         tenant.Anonymize();
         await _uow.SaveChangesAsync(cancellationToken);

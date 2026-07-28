@@ -45,7 +45,7 @@
                 </div>
             </div>
             <p class="mt-3 mb-0">
-                <a href="Account/Login">Já tem conta? Entrar</a>
+                <a href="/Account/Login">J&aacute; tem conta? Entrar</a>
             </p>
         </EditForm>
         <hr />
@@ -125,12 +125,12 @@
 
     private sealed class InputModel
     {
-        [Required(ErrorMessage = "Email obrigatório.")]
+        [Required(ErrorMessage = "Email obrigat\u00f3rio.")]
         [EmailAddress]
         [Display(Name = "Email")]
         public string Email { get; set; } = "";
 
-        [Required(ErrorMessage = "Palavra-passe obrigatória.")]
+        [Required(ErrorMessage = "Palavra-passe obrigat\u00f3ria.")]
         [StringLength(100, ErrorMessage = "A {0} deve ter entre {2} e {1} caracteres.", MinimumLength = 6)]
         [DataType(DataType.Password)]
         [Display(Name = "Palavra-passe")]
@@ -138,7 +138,7 @@
 
         [DataType(DataType.Password)]
         [Display(Name = "Confirmar palavra-passe")]
-        [Compare("Password", ErrorMessage = "A palavra-passe e a confirmação não coincidem.")]
+        [Compare("Password", ErrorMessage = "A palavra-passe e a confirma\u00e7\u00e3o n\u00e3o coincidem.")]
         public string ConfirmPassword { get; set; } = "";
     }
 }

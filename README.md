@@ -33,9 +33,12 @@ Configure secrets no projeto Web (`dotnet user-secrets set ... --project src/Fin
 |-------|-----------|
 | `ConnectionStrings:DefaultConnection` | PostgreSQL (produção/dev remoto) |
 | `EnableBanking:ApplicationId` | Application ID Enable Banking |
-| `EnableBanking:PrivateKeyPath` | Caminho para a chave privada JWT |
-| `EnableBanking:RedirectUri` | URI de callback OAuth |
+| `EnableBanking:PrivateKeyPath` | Caminho para a chave privada JWT (PEM) |
+| `EnableBanking:RedirectUri` | URI de callback OAuth (ex. `http://localhost:5188/banking/callback`) |
+| `EnableBanking:WebhookSecret` | Segredo opcional para webhooks inbound |
+| `EnableBanking:AspspName` / `AspspCountry` | ASPSP sandbox (ex. Model Bank / FI ou banco PT) |
 | `EnableBanking:UseDemo` | `false` para usar o agregador real |
+| `Email:DedicatedInboxDomain` | Domínio da caixa dedicada (`invoices+{schema}@dominio`) |
 | `Mollie:ApiKey` | API key Mollie |
 | `Mollie:WebhookUrl` | URL do webhook Mollie |
 | `Mollie:UseDemo` | `false` para pagamentos reais |
@@ -50,6 +53,28 @@ Configure secrets no projeto Web (`dotnet user-secrets set ... --project src/Fin
 | `Ai:TimeoutSeconds` | Timeout HTTP para a IA |
 
 Providers externos ficam em modo demo por defeito (`Integrations:UseDemoProviders=true`). A IA é controlada à parte por `Ai:UseDemo`.
+
+### Enable Banking (sandbox)
+
+1. Crie uma aplicação em [Enable Banking](https://enablebanking.com/) e descarregue a chave privada JWT.
+2. Configure secrets:
+
+```bash
+dotnet user-secrets set "EnableBanking:ApplicationId" "<app-id>" --project src/Fincheck.Web
+dotnet user-secrets set "EnableBanking:PrivateKeyPath" "C:/secrets/enablebanking.pem" --project src/Fincheck.Web
+dotnet user-secrets set "EnableBanking:RedirectUri" "http://localhost:5188/banking/callback" --project src/Fincheck.Web
+dotnet user-secrets set "EnableBanking:UseDemo" "false" --project src/Fincheck.Web
+dotnet user-secrets set "Integrations:UseDemoProviders" "false" --project src/Fincheck.Web
+```
+
+3. No painel Enable Banking, registe o redirect URI exatamente como acima.
+4. Em **Contas bancárias** → ligar banco → após SCA o callback `/banking/callback` completa a sessão.
+5. A `BankConnection.ExternalConnectionId` guarda o `session_id` (persiste após restart). Em **Consentimentos** pode sincronizar ou reconectar se o estado for `RequiresReauth`.
+6. Webhook (opcional): `POST /api/webhooks/banking/{provider}` com `EnableBanking:WebhookSecret`.
+
+### Inbox de faturas
+
+Endereço por tenant: `invoices+{schema}@{Email:DedicatedInboxDomain}`. Configure IMAP real (`Email:UseDemo=false`, `Email:Provider=imap`) numa mailbox partilhada; o job de 5 min encaminha anexos PDF para o schema correspondente.
 
 ## Arquitetura
 

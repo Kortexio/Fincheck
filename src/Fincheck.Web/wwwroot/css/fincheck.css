@@ -158,3 +158,41 @@ body {
   width: 100%;
   max-width: 420px;
 }
+
+.fc-login-loading {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 0.85rem;
+  background: rgba(10, 37, 64, 0.55);
+  backdrop-filter: blur(2px);
+  color: #fff;
+  text-align: center;
+  padding: 1.5rem;
+}
+
+.fc-login-loading.is-active {
+  display: flex;
+}
+
+.fc-login-loading .spinner-border {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-width: 0.25rem;
+}
+
+.fc-login-loading__title {
+  font-size: 1.05rem;
+  font-weight: 600;
+  margin: 0;
+}
+
+.fc-login-loading__hint {
+  margin: 0;
+  font-size: 0.9rem;
+  opacity: 0.9;
+}

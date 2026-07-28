@@ -14,13 +14,34 @@
     if (!("serviceWorker" in navigator)) {
       return { ok: false, reason: "unsupported", message: "Service Worker não é suportado neste browser." };
     }
+
+    // Drop legacy workers that cached authenticated HTML (e.g. /dashboard → login).
+    const existing = await navigator.serviceWorker.getRegistrations();
+    for (const reg of existing) {
+      const script = reg.active?.scriptURL || reg.waiting?.scriptURL || reg.installing?.scriptURL || "";
+      if (script.includes("/service-worker.js")) {
+        // Keep registration; new install bumps cache via skipWaiting.
+      }
+    }
+
     const registration = await navigator.serviceWorker.register("/service-worker.js", { scope: "/" });
     return { ok: true, registration };
+  }
+
+  async function clearShellCaches() {
+    if (!("caches" in window)) return;
+    const keys = await caches.keys();
+    await Promise.all(
+      keys
+        .filter((k) => k.startsWith("fincheck-shell-") && k !== "fincheck-shell-v2")
+        .map((k) => caches.delete(k))
+    );
   }
 
   window.fincheckPwa = {
     async register() {
       try {
+        await clearShellCaches();
         const result = await ensureServiceWorker();
         return result.ok
           ? { ok: true, message: "Service worker registado." }

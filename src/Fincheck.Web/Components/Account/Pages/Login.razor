@@ -1,58 +1,62 @@
 @page "/Account/Login"
 
-@using System.ComponentModel.DataAnnotations
 @using Microsoft.AspNetCore.Authentication
 @using Microsoft.AspNetCore.Identity
 @using Fincheck.Infrastructure.Identity
 
 @inject SignInManager<ApplicationUser> SignInManager
-@inject ILogger<Login> Logger
 @inject NavigationManager NavigationManager
 @inject IdentityRedirectManager RedirectManager
 
 <PageTitle>Entrar</PageTitle>
 
+<div id="fc-login-loading" class="fc-login-loading" aria-live="polite" aria-busy="false" hidden>
+    <div class="spinner-border text-light" role="status" aria-hidden="true"></div>
+    <p class="fc-login-loading__title">A iniciar sess?o...</p>
+    <p class="fc-login-loading__hint">Aguarde, por favor.</p>
+</div>
+
 <div class="card">
     <div class="card-body login-card-body">
-        <p class="login-box-msg">Inicie sessão na sua conta</p>
-        <StatusMessage Message="@errorMessage" />
-        <EditForm Model="Input" method="post" OnValidSubmit="LoginUser" FormName="login">
-            <DataAnnotationsValidator />
-            <ValidationSummary class="text-danger" role="alert" />
+        <p class="login-box-msg">Inicie sess?o na sua conta</p>
+
+        @if (!string.IsNullOrEmpty(errorMessage))
+        {
+            <div class="alert alert-danger" role="alert">@errorMessage</div>
+        }
+
+        @* Full browser POST (data-enhance=false) so the Identity cookie is applied correctly. *@
+        <form id="fc-login-form" method="post" action="/Account/PasswordLogin" data-enhance="false">
+            <input type="hidden" name="returnUrl" value="@GetSafeReturnUrl()" />
             <div class="input-group mb-3">
-                <InputText @bind-Value="Input.Email" id="Input.Email" class="form-control" autocomplete="username" aria-required="true" placeholder="Email" />
+                <input type="email" name="email" class="form-control" autocomplete="username"
+                       required placeholder="Email" value="demo@fincheck.local" />
                 <div class="input-group-text"><i class="bi bi-envelope"></i></div>
-                <ValidationMessage For="() => Input.Email" class="text-danger" />
             </div>
             <div class="input-group mb-3">
-                <InputText type="password" @bind-Value="Input.Password" id="Input.Password" class="form-control" autocomplete="current-password" aria-required="true" placeholder="Palavra-passe" />
+                <input type="password" name="password" class="form-control" autocomplete="current-password"
+                       required placeholder="Palavra-passe" />
                 <div class="input-group-text"><i class="bi bi-lock-fill"></i></div>
-                <ValidationMessage For="() => Input.Password" class="text-danger" />
             </div>
             <div class="row mb-3">
                 <div class="col-8">
                     <div class="form-check">
-                        <InputCheckbox @bind-Value="Input.RememberMe" class="form-check-input" id="rememberMe" />
+                        <input class="form-check-input" type="checkbox" name="rememberMe" value="true" id="rememberMe" />
                         <label class="form-check-label" for="rememberMe">Lembrar-me</label>
                     </div>
                 </div>
                 <div class="col-4">
-                    <button type="submit" class="btn btn-primary btn-block w-100">Entrar</button>
+                    <button type="submit" id="fc-login-submit" class="btn btn-primary w-100">Entrar</button>
                 </div>
             </div>
+            <p class="mb-1 text-muted small">Demo: demo@fincheck.local / Demo!23456</p>
             <p class="mb-1">
-                <a href="Account/ForgotPassword">Esqueceu a palavra-passe?</a>
-            </p>
-            <p class="mb-1">
-                <a href="@(NavigationManager.GetUriWithQueryParameters("Account/Register", new Dictionary<string, object?> { ["ReturnUrl"] = ReturnUrl }))">Criar conta</a>
+                <a href="/Account/ForgotPassword">Esqueceu a palavra-passe?</a>
             </p>
             <p class="mb-0">
-                <a href="Account/ResendEmailConfirmation">Reenviar confirmação de email</a>
+                <a href="/Account/Register">Criar conta</a>
             </p>
-        </EditForm>
-        <hr />
-        <p class="mb-2 text-muted small">Ou use outro serviço</p>
-        <ExternalLoginPicker />
+        </form>
     </div>
 </div>
 
@@ -62,56 +66,34 @@
     [CascadingParameter]
     private HttpContext HttpContext { get; set; } = default!;
 
-    [SupplyParameterFromForm]
-    private InputModel Input { get; set; } = new();
-
-    [SupplyParameterFromQuery]
+    [SupplyParameterFromQuery(Name = "ReturnUrl")]
     private string? ReturnUrl { get; set; }
+
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    private string? ReturnUrlCamel { get; set; }
+
+    [SupplyParameterFromQuery(Name = "error")]
+    private string? Error { get; set; }
 
     protected override async Task OnInitializedAsync()
     {
+        if (string.Equals(Error, "invalid", StringComparison.OrdinalIgnoreCase))
+        {
+            errorMessage = "Email ou palavra-passe inv?lidos.";
+        }
+
+        if (HttpContext.User.Identity?.IsAuthenticated == true)
+        {
+            RedirectManager.RedirectTo(GetSafeReturnUrl());
+            return;
+        }
+
         if (HttpMethods.IsGet(HttpContext.Request.Method))
         {
             await HttpContext.SignOutAsync(IdentityConstants.ExternalScheme);
         }
     }
 
-    public async Task LoginUser()
-    {
-        var result = await SignInManager.PasswordSignInAsync(Input.Email, Input.Password, Input.RememberMe, lockoutOnFailure: false);
-        if (result.Succeeded)
-        {
-            Logger.LogInformation("User logged in.");
-            RedirectManager.RedirectTo(ReturnUrl ?? "/dashboard");
-        }
-        else if (result.RequiresTwoFactor)
-        {
-            RedirectManager.RedirectTo(
-                "Account/LoginWith2fa",
-                new() { ["returnUrl"] = ReturnUrl, ["rememberMe"] = Input.RememberMe });
-        }
-        else if (result.IsLockedOut)
-        {
-            Logger.LogWarning("User account locked out.");
-            RedirectManager.RedirectTo("Account/Lockout");
-        }
-        else
-        {
-            errorMessage = "Erro: tentativa de início de sessão inválida.";
-        }
-    }
-
-    private sealed class InputModel
-    {
-        [Required(ErrorMessage = "Email obrigatório.")]
-        [EmailAddress]
-        public string Email { get; set; } = "";
-
-        [Required(ErrorMessage = "Palavra-passe obrigatória.")]
-        [DataType(DataType.Password)]
-        public string Password { get; set; } = "";
-
-        [Display(Name = "Lembrar-me")]
-        public bool RememberMe { get; set; }
-    }
+    private string GetSafeReturnUrl()
+        => RedirectManager.NormalizeLocalPath(ReturnUrl ?? ReturnUrlCamel);
 }

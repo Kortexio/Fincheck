@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
@@ -33,7 +33,7 @@ public sealed class PdfTextExtractor : IPdfTextExtractor
         var text = ExtractWithPdfPig(pdfContent);
 
         if (text.Trim().Length >= 40)
-            return Task.FromResult(text);
+            return Task.FromResult(BankStatementExtraction.Normalize(text));
 
         if (!string.IsNullOrWhiteSpace(_options.TessDataPath) && Directory.Exists(_options.TessDataPath))
         {
@@ -41,7 +41,7 @@ public sealed class PdfTextExtractor : IPdfTextExtractor
             {
                 var ocr = TryOcr(pdfContent);
                 if (!string.IsNullOrWhiteSpace(ocr) && ocr.Trim().Length > text.Trim().Length)
-                    return Task.FromResult(ocr);
+                    return Task.FromResult(BankStatementExtraction.Normalize(ocr));
             }
             catch (Exception ex)
             {
@@ -52,7 +52,7 @@ public sealed class PdfTextExtractor : IPdfTextExtractor
         if (string.IsNullOrWhiteSpace(text))
             text = Encoding.UTF8.GetString(pdfContent);
 
-        return Task.FromResult(text);
+        return Task.FromResult(BankStatementExtraction.Normalize(text));
     }
 
     private static string ExtractWithPdfPig(byte[] pdfContent)
@@ -74,11 +74,24 @@ public sealed class PdfTextExtractor : IPdfTextExtractor
     private string TryOcr(byte[] pdfContent)
     {
         // Tesseract expects an image; when TessDataPath is configured we attempt best-effort OCR
-        // on raw bytes (works for image-like payloads / demo scans).
-        using var engine = new TesseractEngine(_options.TessDataPath, "eng", EngineMode.Default);
+        // on raw bytes (works for image-like payloads / demo scans). Prefer Portuguese + English.
+        var langs = ResolveOcrLanguages();
+        using var engine = new TesseractEngine(_options.TessDataPath, langs, EngineMode.Default);
         using var img = Pix.LoadFromMemory(pdfContent);
         using var page = engine.Process(img);
         return page.GetText() ?? string.Empty;
+    }
+
+    private string ResolveOcrLanguages()
+    {
+        var path = _options.TessDataPath ?? string.Empty;
+        var hasPor = File.Exists(Path.Combine(path, "por.traineddata"));
+        var hasEng = File.Exists(Path.Combine(path, "eng.traineddata"));
+        if (hasPor && hasEng)
+            return "por+eng";
+        if (hasPor)
+            return "por";
+        return "eng";
     }
 }
 
@@ -146,7 +159,7 @@ public sealed class DemoDocumentParser : IDocumentParser
         // Lines like: ITEM Description | qty x unit @ vat%
         foreach (Match m in Regex.Matches(
                      pdfText,
-                     @"ITEM\s+(.+?)\s*\|\s*(\d+[.,]?\d*)\s*[xX×]\s*(\d+[.,]\d{2})\s*@\s*(\d+[.,]?\d*)%?",
+                     @"ITEM\s+(.+?)\s*\|\s*(\d+[.,]?\d*)\s*[xXÃ—]\s*(\d+[.,]\d{2})\s*@\s*(\d+[.,]?\d*)%?",
                      RegexOptions.IgnoreCase))
         {
             var qty = ParseDecimal(m.Groups[2].Value) ?? 1m;
@@ -157,7 +170,7 @@ public sealed class DemoDocumentParser : IDocumentParser
 
         if (items.Count == 0 && pdfText.Contains("Demo", StringComparison.OrdinalIgnoreCase))
         {
-            items.Add(new ExtractedLineItem("Serviço de demonstração", 1, 100m, 23m));
+            items.Add(new ExtractedLineItem("ServiÃ§o de demonstraÃ§Ã£o", 1, 100m, 23m));
         }
 
         return items;
@@ -330,3 +343,599 @@ public sealed class ReviewQueue : IReviewQueue
         return Task.CompletedTask;
     }
 }
+
+public sealed class DemoBankStatementParser : IBankStatementParser
+{
+    public Task<ExtractedBankStatement> ParseAsync(string pdfText, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        pdfText = BankStatementExtraction.Normalize(pdfText);
+
+        var lines = new List<ExtractedBankStatementLine>();
+
+        // Optional embedded JSON for demos/tests: STATEMENT_LINES:[...]
+        var jsonMatch = Regex.Match(pdfText, @"STATEMENT_LINES:\s*(\[[\s\S]*?\])", RegexOptions.IgnoreCase);
+        if (jsonMatch.Success)
+        {
+            try
+            {
+                var parsed = JsonSerializer.Deserialize<List<StatementLineJson>>(jsonMatch.Groups[1].Value);
+                if (parsed is { Count: > 0 })
+                {
+                    foreach (var row in parsed)
+                    {
+                        if (!DateOnly.TryParse(row.Date, out var date))
+                            continue;
+                        lines.Add(new ExtractedBankStatementLine(
+                            date,
+                            string.IsNullOrWhiteSpace(row.Description) ? "(extrato)" : row.Description.Trim(),
+                            row.Amount,
+                            row.Balance));
+                    }
+                }
+            }
+            catch
+            {
+                // fall through
+            }
+        }
+
+        if (lines.Count == 0)
+            lines.AddRange(ParseCgd(pdfText));
+        if (lines.Count == 0)
+            lines.AddRange(ParseSantanderAccount(pdfText));
+        if (lines.Count == 0)
+            lines.AddRange(ParseSantanderCard(pdfText));
+        if (lines.Count == 0)
+            lines.AddRange(ParseMillenniumCardMovements(pdfText));
+        if (lines.Count == 0)
+            lines.AddRange(ParseMillenniumCombined(pdfText));
+        if (lines.Count == 0)
+            lines.AddRange(ParseGenericSpaced(pdfText));
+
+        // Sem inventar movimentos falsos: se não houver linhas, devolve lista vazia
+        // para o comando de import falhar com mensagem clara.
+        lines = lines
+            .GroupBy(l => $"{l.Date:O}|{NormalizeDesc(l.Description)}|{l.Amount:0.00}")
+            .Select(g => g.First())
+            .OrderBy(l => l.Date)
+            .ThenBy(l => l.Description)
+            .ToList();
+
+        var bank = BankStatementExtraction.DetectBank(pdfText) ?? DetectBank(pdfText);
+        var currency = pdfText.Contains("USD", StringComparison.OrdinalIgnoreCase) ? "USD" : "EUR";
+        var header = ExtractHeader(pdfText);
+        var closing = lines.LastOrDefault(l => l.Balance is not null)?.Balance ?? header.ClosingBalance;
+        var continuity = BankStatementExtraction.BalanceContinuity(lines);
+        var headerComplete = BankStatementExtraction.HeaderCompleteness(
+            header.Iban, header.Swift, header.AccountHolderName, header.HolderNif, bank);
+        var confidence = Math.Clamp(
+            0.4m * continuity + 0.3m * headerComplete + 0.3m * BankStatementExtraction.ScoreLines(lines),
+            0m,
+            1m);
+
+        return Task.FromResult(new ExtractedBankStatement(
+            header.AccountHint ?? DetectAccountHint(pdfText),
+            bank,
+            currency,
+            confidence,
+            lines,
+            header.Iban,
+            header.AccountHolderName,
+            header.HolderNif,
+            header.AddressLine,
+            header.City,
+            header.PostalCode,
+            header.Country ?? "PT",
+            closing,
+            header.Swift,
+            LineSource: "heuristic",
+            BalanceContinuity: continuity,
+            HeaderCompleteness: headerComplete,
+            LineAgreement: 1m));
+    }
+
+    private static StatementHeader ExtractHeader(string text)
+    {
+        // Flatten whitespace so IBANs split across lines still match.
+        var flat = Regex.Replace(text, @"\s+", " ");
+
+        string? iban = null;
+        var ibanMatch = Regex.Match(
+            flat,
+            @"\b(PT\s?\d{2}(?:[\s-]?\d{4}){5}[\s-]?\d)\b",
+            RegexOptions.IgnoreCase);
+        if (!ibanMatch.Success)
+        {
+            // Compact IBAN without grouping spaces: PT + 23 digits.
+            ibanMatch = Regex.Match(flat, @"\b(PT\d{23})\b", RegexOptions.IgnoreCase);
+        }
+
+        if (ibanMatch.Success)
+            iban = Regex.Replace(ibanMatch.Value, @"[\s-]+", "").ToUpperInvariant();
+
+        // NIB (21 digits) â†’ IBAN when IBAN missing (PT + check + NIB).
+        if (iban is null)
+        {
+            var nibMatch = Regex.Match(
+                flat,
+                @"(?:NIB)[:\s#]*(\d{4}[\s.]?\d{4}[\s.]?\d{11}[\s.]?\d{2}|\d{21})\b",
+                RegexOptions.IgnoreCase);
+            if (!nibMatch.Success)
+            {
+                // CGD style: CONTA EXTRACTO 0373.012581.930 (bank.branch+account.check truncated variants)
+                nibMatch = Regex.Match(
+                    flat,
+                    @"CONTA[:\s]+(?:EXTRACTO\s+)?(\d{4})[.\s]?(\d{6,11})[.\s]?(\d{2,3})",
+                    RegexOptions.IgnoreCase);
+                if (nibMatch.Success)
+                {
+                    var digits = Regex.Replace(
+                        nibMatch.Groups[1].Value + nibMatch.Groups[2].Value + nibMatch.Groups[3].Value,
+                        @"\D",
+                        "");
+                    if (digits.Length >= 15)
+                        iban = TryIbanFromNib(digits.PadRight(21, '0')[..21]);
+                }
+            }
+            else
+            {
+                var nib = Regex.Replace(nibMatch.Groups[1].Value, @"\D", "");
+                if (nib.Length == 21)
+                    iban = TryIbanFromNib(nib);
+            }
+        }
+
+        // Millennium / generic: CONTA: 45504578988
+        string? contaHint = null;
+        var contaMatch = Regex.Match(flat, @"CONTA[:\s]+(\d{6,14})\b", RegexOptions.IgnoreCase);
+        if (contaMatch.Success)
+            contaHint = contaMatch.Groups[1].Value;
+
+        string? nif = null;
+        var nifMatch = Regex.Match(
+            flat,
+            @"(?:NIF|N\.?I\.?F\.?|Contribuinte)[:\s]*(\d{9})\b",
+            RegexOptions.IgnoreCase);
+        if (nifMatch.Success)
+            nif = nifMatch.Groups[1].Value;
+
+        string? holder = null;
+        foreach (Match m in Regex.Matches(
+                     flat,
+                     @"(?:Titular|Cliente|Nome|Account\s*Holder|Raz[aÃ£]o\s*Social)[:\s]+([A-Za-zÃ€-Ã¿0-9 .,&'\-]{5,80})",
+                     RegexOptions.IgnoreCase))
+        {
+            var candidate = Regex.Replace(m.Groups[1].Value, @"\s+", " ").Trim();
+            if (!IsNoise(candidate) && !candidate.Contains("IBAN", StringComparison.OrdinalIgnoreCase))
+            {
+                holder = candidate;
+                break;
+            }
+        }
+
+        // CGD letters often put the holder alone after "Exmo/a Senhor/a"
+        if (holder is null)
+        {
+            var exmo = Regex.Match(
+                flat,
+                @"Exmo/?a?\s+Senhor/?a?\s+([A-ZÃ€-Ã][A-Za-zÃ€-Ã¿ ]{8,60})",
+                RegexOptions.IgnoreCase);
+            if (exmo.Success)
+                holder = Regex.Replace(exmo.Groups[1].Value, @"\s+", " ").Trim();
+        }
+
+        string? postal = null;
+        string? city = null;
+        string? address = null;
+        var addrMatch = Regex.Match(
+            flat,
+            @"(\d{4}-\d{3})\s+([A-Za-zÃ€-Ã¿ ]{3,40})",
+            RegexOptions.IgnoreCase);
+        if (addrMatch.Success)
+        {
+            postal = addrMatch.Groups[1].Value;
+            city = addrMatch.Groups[2].Value.Trim();
+        }
+
+        var streetMatch = Regex.Match(
+            flat,
+            @"(?:Morada|Endere[cÃ§]o)[:\s]+(.{8,120}?)(?:\d{4}-\d{3}|NIF|IBAN|$)",
+            RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        if (streetMatch.Success)
+            address = Regex.Replace(streetMatch.Groups[1].Value, @"\s+", " ").Trim().Trim(',', ' ');
+
+        string? swift = null;
+        var swiftMatch = Regex.Match(
+            flat,
+            @"(?:SWIFT\s*/?\s*BIC|SWIFT|BIC)[:\s#]*([A-Z]{4}[A-Z]{2}[A-Z0-9]{2}(?:[A-Z0-9]{3})?)\b",
+            RegexOptions.IgnoreCase);
+        if (swiftMatch.Success)
+            swift = swiftMatch.Groups[1].Value.ToUpperInvariant();
+        else
+        {
+            // Standalone Portuguese BIC (e.g. CGDIPTPL, BCOMPTPL, TOTAPTPL)
+            var bicLike = Regex.Match(flat, @"\b([A-Z]{4}PT[A-Z0-9]{2}(?:[A-Z0-9]{3})?)\b");
+            if (bicLike.Success)
+                swift = bicLike.Groups[1].Value;
+        }
+
+        return new StatementHeader(
+            iban ?? contaHint ?? DetectAccountHint(text),
+            iban,
+            holder,
+            nif,
+            address,
+            city,
+            postal,
+            "PT",
+            null,
+            swift);
+    }
+
+    /// <summary>Build PT IBAN from a 21-digit NIB (mod-97 check digits).</summary>
+    private static string? TryIbanFromNib(string nib21)
+    {
+        if (nib21.Length != 21 || !Regex.IsMatch(nib21, @"^\d{21}$"))
+            return null;
+
+        // IBAN check: rearrange (NIB + "PT00") as digits, mod 97 â†’ check = 98 - result.
+        var rearranged = nib21 + "292900"; // P=25, T=29 â†’ 2929, +00
+        var rem = 0;
+        foreach (var ch in rearranged)
+            rem = (rem * 10 + (ch - '0')) % 97;
+        var check = 98 - rem;
+        return $"PT{check:00}{nib21}";
+    }
+
+    private readonly record struct StatementHeader(
+        string? AccountHint,
+        string? Iban,
+        string? AccountHolderName,
+        string? HolderNif,
+        string? AddressLine,
+        string? City,
+        string? PostalCode,
+        string? Country,
+        decimal? ClosingBalance,
+        string? Swift);
+
+    /// <summary>CGD Extrato Global: 2026-06-022026-06-02DESC-2,00575,74</summary>
+    private static IEnumerable<ExtractedBankStatementLine> ParseCgd(string text)
+    {
+        if (!text.Contains("Caixa Geral de DepÃ³sitos", StringComparison.OrdinalIgnoreCase)
+            && !text.Contains("Extrato Global", StringComparison.OrdinalIgnoreCase)
+            && !text.Contains("CGDIPTPL", StringComparison.OrdinalIgnoreCase))
+            yield break;
+
+        foreach (Match m in Regex.Matches(
+                     text,
+                     @"(\d{4}-\d{2}-\d{2})(\d{4}-\d{2}-\d{2})(.+?)([+-]?\d{1,3}(?:\.\d{3})*,\d{2})(\d{1,3}(?:\.\d{3})*,\d{2})?",
+                     RegexOptions.CultureInvariant))
+        {
+            if (!DateOnly.TryParse(m.Groups[1].Value, out var date))
+                continue;
+            if (!TryParseAmountEu(m.Groups[4].Value, out var amount))
+                continue;
+
+            var desc = CleanDesc(m.Groups[3].Value);
+            if (IsNoise(desc))
+                continue;
+
+            decimal? bal = null;
+            if (m.Groups[5].Success && TryParseAmountEu(m.Groups[5].Value, out var b))
+                bal = b;
+
+            // CGD shows signed amounts already (- for debit).
+            yield return new ExtractedBankStatementLine(date, desc, amount, bal);
+        }
+    }
+
+    /// <summary>Santander conta Ã  ordem: 01-0601-06DESC-260,005.022,14</summary>
+    private static IEnumerable<ExtractedBankStatementLine> ParseSantanderAccount(string text)
+    {
+        if (!text.Contains("SANTANDER", StringComparison.OrdinalIgnoreCase))
+            yield break;
+        if (!text.Contains("Detalhe de Movimentos da Conta", StringComparison.OrdinalIgnoreCase)
+            && !text.Contains("Extrato Consolidado", StringComparison.OrdinalIgnoreCase))
+            yield break;
+
+        // Prefer DO movements section when present.
+        var section = text;
+        var idx = text.IndexOf("Detalhe de Movimentos da Conta", StringComparison.OrdinalIgnoreCase);
+        if (idx >= 0)
+            section = text[idx..];
+
+        foreach (Match m in Regex.Matches(
+                     section,
+                     @"(\d{2})-(\d{2})(\d{2})-(\d{2})(.+?)([+-]?\d{1,3}(?:\.\d{3})*,\d{2})(\d{1,3}(?:\.\d{3})*,\d{2})?",
+                     RegexOptions.CultureInvariant))
+        {
+            // dd-MM dd-MM without year â€” use statement year from period or current.
+            var year = DetectYear(text) ?? DateTime.UtcNow.Year;
+            if (!DateOnly.TryParse($"{year}-{m.Groups[2].Value}-{m.Groups[1].Value}", out var date)
+                && !TryBuildDayMonth(m.Groups[1].Value, m.Groups[2].Value, year, out date))
+                continue;
+
+            if (!TryParseAmountEu(m.Groups[6].Value, out var amount))
+                continue;
+
+            var desc = CleanDesc(m.Groups[5].Value);
+            if (IsNoise(desc) || desc.Contains("Saldo Inicial", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            decimal? bal = null;
+            if (m.Groups[7].Success && TryParseAmountEu(m.Groups[7].Value, out var b))
+                bal = b;
+
+            yield return new ExtractedBankStatementLine(date, desc, amount, bal);
+        }
+    }
+
+    /// <summary>Santander cartÃ£o: 01/0701/07DESC3,00 â‚¬ / -0,75 â‚¬</summary>
+    private static IEnumerable<ExtractedBankStatementLine> ParseSantanderCard(string text)
+    {
+        if (!text.Contains("CARTAO DE CREDITO SANTANDER", StringComparison.OrdinalIgnoreCase)
+            && !text.Contains("CartÃ£o de CrÃ©dito", StringComparison.OrdinalIgnoreCase))
+            yield break;
+        if (!text.Contains("SANTANDER", StringComparison.OrdinalIgnoreCase))
+            yield break;
+        // Skip if this is mainly the DO consolidated extract.
+        if (text.Contains("Extrato Consolidado", StringComparison.OrdinalIgnoreCase)
+            && text.Contains("Detalhe de Movimentos da Conta", StringComparison.OrdinalIgnoreCase)
+            && !text.Contains("DETALHE DE MOVIMENTOS", StringComparison.OrdinalIgnoreCase))
+            yield break;
+
+        var year = DetectYear(text) ?? DateTime.UtcNow.Year;
+        foreach (Match m in Regex.Matches(
+                     text,
+                     @"(\d{2})/(\d{2})(\d{2})/(\d{2})(.+?)([+-]?\d{1,3}(?:\.\d{3})*,\d{2})\s*â‚¬",
+                     RegexOptions.CultureInvariant))
+        {
+            if (!TryBuildDayMonth(m.Groups[1].Value, m.Groups[2].Value, year, out var date))
+                continue;
+            if (!TryParseAmountEu(m.Groups[6].Value, out var amount))
+                continue;
+
+            var desc = CleanDesc(m.Groups[5].Value);
+            if (IsNoise(desc) || desc.Contains("Saldo Anterior", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            // Card: purchases are typically debits (negative for cashflow). Credits (payments/bonif) stay signed.
+            if (amount > 0
+                && !desc.Contains("PAG.", StringComparison.OrdinalIgnoreCase)
+                && !desc.Contains("BONIF", StringComparison.OrdinalIgnoreCase)
+                && !desc.Contains("CRED", StringComparison.OrdinalIgnoreCase)
+                && !desc.Contains("PAGAMENTO", StringComparison.OrdinalIgnoreCase))
+            {
+                amount = -amount;
+            }
+
+            yield return new ExtractedBankStatementLine(date, desc, amount);
+        }
+    }
+
+    /// <summary>Millennium cartÃ£o â€” secÃ§Ã£o DETALHE DOS MOVIMENTOS.</summary>
+    private static IEnumerable<ExtractedBankStatementLine> ParseMillenniumCardMovements(string text)
+    {
+        if (!text.Contains("millenniumbcp", StringComparison.OrdinalIgnoreCase)
+            && !text.Contains("Banco Comercial PortuguÃªs", StringComparison.OrdinalIgnoreCase)
+            && !text.Contains("EXTRATO CLASSIC", StringComparison.OrdinalIgnoreCase))
+            yield break;
+
+        var idx = text.IndexOf("DETALHE DOS MOVIMENTOS", StringComparison.OrdinalIgnoreCase);
+        if (idx < 0)
+            yield break;
+
+        var section = text[idx..];
+        // Stop before FX appendix if present.
+        var stop = section.IndexOf("TRANSAÃ‡Ã•ES EM MOEDA DIFERENTE", StringComparison.OrdinalIgnoreCase);
+        if (stop > 0)
+            section = section[..stop];
+
+        foreach (Match m in Regex.Matches(
+                     section,
+                     @"(\d{4}/\d{2}/\d{2})(\d{4}/\d{2}/\d{2})(.+?)(\d{1,3}(?:[.\s]\d{3})*\.\d{2})",
+                     RegexOptions.CultureInvariant))
+        {
+            if (!TryParseDate(m.Groups[1].Value, out var date))
+                continue;
+            if (!TryParseAmountEu(m.Groups[4].Value.Replace(" ", ""), out var amount))
+                continue;
+
+            var desc = CleanDesc(m.Groups[3].Value);
+            // Strip trailing network codes like VIS/MB and installment markers.
+            desc = Regex.Replace(desc, @"(Fracionada\s*x\d+|VIS|MB)$", "", RegexOptions.IgnoreCase).Trim();
+            if (IsNoise(desc))
+                continue;
+
+            var isCredit = desc.Contains("PAGAMENTO", StringComparison.OrdinalIgnoreCase)
+                           || desc.StartsWith('>');
+            if (!isCredit)
+                amount = -Math.Abs(amount);
+            else
+                amount = Math.Abs(amount);
+
+            yield return new ExtractedBankStatementLine(date, desc.TrimStart('>', ' '), amount);
+        }
+    }
+
+    /// <summary>Millennium extrato combinado DO: 6.016.01DESC921.003 168.28</summary>
+    private static IEnumerable<ExtractedBankStatementLine> ParseMillenniumCombined(string text)
+    {
+        if (!text.Contains("EXTRATO COMBINADO", StringComparison.OrdinalIgnoreCase)
+            && !text.Contains("CONTA MILLENNIUM", StringComparison.OrdinalIgnoreCase)
+            && !text.Contains("BCOMPTPL", StringComparison.OrdinalIgnoreCase))
+            yield break;
+
+        var year = DetectYear(text) ?? DateTime.UtcNow.Year;
+        var idx = text.IndexOf("DATALANC", StringComparison.OrdinalIgnoreCase);
+        var section = idx >= 0 ? text[idx..] : text;
+
+        foreach (Match m in Regex.Matches(
+                     section,
+                     @"(\d{1,2}\.\d{2})(\d{1,2}\.\d{2})(.+?)(\d{1,3}(?:\s\d{3})*\.\d{2})(\d{1,3}(?:\s\d{3})*\.\d{2})?",
+                     RegexOptions.CultureInvariant))
+        {
+            var d1 = m.Groups[1].Value.Split('.');
+            if (d1.Length != 2)
+                continue;
+            if (!TryBuildDayMonth(d1[1], d1[0], year, out var date)
+                && !TryBuildDayMonth(d1[0], d1[1], year, out date))
+            {
+                // Millennium uses D.MM or M.DD? Looking at samples: 6.01 = June 1 â†’ M.DD
+                if (!int.TryParse(d1[0], out var month) || !int.TryParse(d1[1], out var day))
+                    continue;
+                try { date = new DateOnly(year, month, day); }
+                catch { continue; }
+            }
+
+            if (!TryParseAmountEu(m.Groups[4].Value.Replace(" ", ""), out var amount))
+                continue;
+
+            var desc = CleanDesc(m.Groups[3].Value);
+            if (IsNoise(desc) || desc.Contains("SALDO INICIAL", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            // Credits typically: TRF. P/O, REEMBOLSO, etc. Debits: COMPRA, PAG, DD, COMISSAO
+            var isCredit = desc.Contains("TRF. P/O", StringComparison.OrdinalIgnoreCase)
+                           || desc.Contains("REEMBOLSO", StringComparison.OrdinalIgnoreCase)
+                           || desc.Contains("CLASS - REEM", StringComparison.OrdinalIgnoreCase)
+                           || desc.Contains("SALARIO", StringComparison.OrdinalIgnoreCase)
+                           || desc.Contains("ORD. CRED", StringComparison.OrdinalIgnoreCase);
+            amount = isCredit ? Math.Abs(amount) : -Math.Abs(amount);
+
+            decimal? bal = null;
+            if (m.Groups[5].Success && TryParseAmountEu(m.Groups[5].Value.Replace(" ", ""), out var b))
+                bal = b;
+
+            yield return new ExtractedBankStatementLine(date, desc, amount, bal);
+        }
+    }
+
+    private static IEnumerable<ExtractedBankStatementLine> ParseGenericSpaced(string text)
+    {
+        foreach (Match m in Regex.Matches(
+                     text,
+                     @"(\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{4}-\d{2}-\d{2})\s+(.+?)\s+([+-]?\d{1,3}(?:[.\s]\d{3})*[.,]\d{2}|\d+[.,]\d{2})\b",
+                     RegexOptions.Multiline))
+        {
+            if (!TryParseDate(m.Groups[1].Value, out var date))
+                continue;
+            if (!TryParseAmountEu(m.Groups[3].Value, out var amount))
+                continue;
+            var desc = CleanDesc(m.Groups[2].Value);
+            if (IsNoise(desc))
+                continue;
+            yield return new ExtractedBankStatementLine(date, desc, amount);
+        }
+    }
+
+    private static string? DetectBank(string text)
+    {
+        if (text.Contains("SANTANDER", StringComparison.OrdinalIgnoreCase))
+            return "Santander";
+        if (text.Contains("Caixa Geral de DepÃ³sitos", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("CGDIPTPL", StringComparison.OrdinalIgnoreCase))
+            return "CGD";
+        if (text.Contains("millennium", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("Banco Comercial PortuguÃªs", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("BCOMPTPL", StringComparison.OrdinalIgnoreCase))
+            return "Millennium BCP";
+        return null;
+    }
+
+    private static string? DetectAccountHint(string text)
+    {
+        var flat = Regex.Replace(text, @"\s+", " ");
+        var iban = Regex.Match(flat, @"\b(PT\s?\d{2}(?:[\s-]?\d{4}){5}[\s-]?\d)\b", RegexOptions.IgnoreCase);
+        if (!iban.Success)
+            iban = Regex.Match(flat, @"\b(PT\d{23})\b", RegexOptions.IgnoreCase);
+        if (iban.Success)
+            return Regex.Replace(iban.Value, @"[\s-]+", "").ToUpperInvariant();
+        var conta = Regex.Match(flat, @"CONTA[:\s]+(\d{6,14})", RegexOptions.IgnoreCase);
+        return conta.Success ? conta.Groups[1].Value : null;
+    }
+
+    private static int? DetectYear(string text)
+    {
+        var m = Regex.Match(text, @"20\d{2}");
+        return m.Success && int.TryParse(m.Value, out var y) ? y : null;
+    }
+
+    private static bool TryBuildDayMonth(string day, string month, int year, out DateOnly date)
+    {
+        date = default;
+        if (!int.TryParse(day, out var d) || !int.TryParse(month, out var m))
+            return false;
+        try
+        {
+            date = new DateOnly(year, m, d);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string CleanDesc(string value)
+    {
+        var desc = Regex.Replace(value, @"\s+", " ").Trim();
+        desc = Regex.Replace(desc, @"^(Data\s*Valor|Descritivo|DÃ©bito|CrÃ©dito|Saldo|Rede)+", "", RegexOptions.IgnoreCase).Trim();
+        return desc;
+    }
+
+    private static string NormalizeDesc(string value) =>
+        Regex.Replace(value, @"\s+", " ").Trim().ToUpperInvariant();
+
+    private static bool IsNoise(string desc)
+    {
+        if (string.IsNullOrWhiteSpace(desc) || desc.Length < 3)
+            return true;
+        return Regex.IsMatch(desc, @"^(saldo|balance|total|iban|conta|moeda|pÃ¡gina|pag\.|resumo|data)\b", RegexOptions.IgnoreCase);
+    }
+
+    private static bool TryParseDate(string raw, out DateOnly date)
+    {
+        date = default;
+        string[] formats =
+        [
+            "yyyy-MM-dd", "yyyy/MM/dd", "dd/MM/yyyy", "d/M/yyyy", "dd-MM-yyyy",
+            "dd.MM.yyyy", "d.M.yyyy", "dd/MM/yy", "d/M/yy"
+        ];
+        return DateOnly.TryParseExact(raw, formats, CultureInfo.InvariantCulture, DateTimeStyles.None, out date)
+               || DateOnly.TryParse(raw, new CultureInfo("pt-PT"), out date)
+               || DateOnly.TryParse(raw, CultureInfo.InvariantCulture, out date);
+    }
+
+    private static bool TryParseAmountEu(string raw, out decimal amount)
+    {
+        amount = 0;
+        if (string.IsNullOrWhiteSpace(raw))
+            return false;
+
+        var cleaned = raw.Trim().Trim('"').Replace("â‚¬", "", StringComparison.Ordinal).Replace(" ", "", StringComparison.Ordinal);
+        if (cleaned.Contains(',') && cleaned.Contains('.'))
+        {
+            // 1.234,56 or 5.022,14
+            cleaned = cleaned.Replace(".", "", StringComparison.Ordinal).Replace(',', '.');
+        }
+        else if (cleaned.Contains(',') && !cleaned.Contains('.'))
+        {
+            cleaned = cleaned.Replace(',', '.');
+        }
+        // else: 921.00 already invariant
+
+        return decimal.TryParse(cleaned, NumberStyles.Number, CultureInfo.InvariantCulture, out amount);
+    }
+
+    private sealed class StatementLineJson
+    {
+        public string? Date { get; set; }
+        public string? Description { get; set; }
+        public decimal Amount { get; set; }
+        public decimal? Balance { get; set; }
+    }
+}
+

@@ -10,6 +10,21 @@ public class TenantEntity
     public DateTimeOffset CreatedAt { get; set; }
 }
 
+public class CompanyEntity
+{
+    public Guid Id { get; set; }
+    public Guid TenantId { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string? LegalName { get; set; }
+    public string? Nif { get; set; }
+    public string? AddressLine { get; set; }
+    public string? City { get; set; }
+    public string? PostalCode { get; set; }
+    public string? Country { get; set; }
+    public string? Phone { get; set; }
+    public string? ContactEmail { get; set; }
+}
+
 public class MembershipEntity
 {
     public Guid Id { get; set; }
@@ -53,10 +68,12 @@ public class BankAccountEntity
     public Guid TenantId { get; set; }
     public Guid BankConnectionId { get; set; }
     public string Iban { get; set; } = string.Empty;
+    public string? Swift { get; set; }
     public string BankName { get; set; } = string.Empty;
     public int Currency { get; set; }
     public decimal BalanceAmount { get; set; }
     public DateTimeOffset? LastSyncedAt { get; set; }
+    public string? ExternalAccountId { get; set; }
 }
 
 public class BankTransactionEntity
@@ -121,6 +138,8 @@ public class DocumentEntity
     public decimal Confidence { get; set; }
     public DateTimeOffset ReceivedAt { get; set; }
     public string? ExtractionJson { get; set; }
+    public string? StoragePath { get; set; }
+    public string? ContentHash { get; set; }
 }
 
 public class AiInsightEntity
@@ -133,6 +152,10 @@ public class AiInsightEntity
     public DateTimeOffset GeneratedAt { get; set; }
     public DateOnly PeriodStart { get; set; }
     public DateOnly PeriodEnd { get; set; }
+    public decimal Confidence { get; set; } = 70m;
+    public int Status { get; set; } = 1; // AiInsightStatus.Active
+    public string? FactsJson { get; set; }
+    public DateTimeOffset? DismissedAt { get; set; }
 }
 
 public class AlertRuleEntity

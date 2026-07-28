@@ -1,8 +1,9 @@
 @page "/banking/consents"
 @attribute [Authorize]
-@rendermode InteractiveServer
+@rendermode FincheckRenderMode.NoPrerender
 @using Fincheck.Application.Features.Banking
 @inject IMediator Mediator
+@inject NavigationManager Nav
 
 <PageTitle>Consentimentos bancários</PageTitle>
 
@@ -43,19 +44,39 @@ else
                         {
                             <tr>
                                 <td>@c.Provider</td>
-                                <td><span class="badge text-bg-secondary">@c.Status</span></td>
+                                <td>
+                                    <span class="badge @StatusBadge(c.Status)">@c.Status</span>
+                                </td>
                                 <td><code>@(c.ExternalConnectionId ?? "—")</code></td>
                                 <td>@c.CreatedAt.ToLocalTime().ToString("g")</td>
                                 <td>@(c.LastSyncedAt?.ToLocalTime().ToString("g") ?? "—")</td>
                                 <td class="text-end">
-                                    @if (!string.Equals(c.Status, "Revoked", StringComparison.OrdinalIgnoreCase))
-                                    {
-                                        <button class="btn btn-sm btn-outline-danger"
-                                                @onclick="() => Revoke(c.Id)"
-                                                disabled="@_busy">
-                                            Revogar
-                                        </button>
-                                    }
+                                    <div class="btn-group btn-group-sm">
+                                        @if (NeedsReconnect(c.Status))
+                                        {
+                                            <button class="btn btn-outline-warning"
+                                                    @onclick="() => Reconnect(c.Id)"
+                                                    disabled="@_busy">
+                                                Reconectar
+                                            </button>
+                                        }
+                                        else if (string.Equals(c.Status, "Connected", StringComparison.OrdinalIgnoreCase))
+                                        {
+                                            <button class="btn btn-outline-primary"
+                                                    @onclick="() => Sync(c.Id)"
+                                                    disabled="@_busy">
+                                                Sincronizar
+                                            </button>
+                                        }
+                                        @if (!string.Equals(c.Status, "Revoked", StringComparison.OrdinalIgnoreCase))
+                                        {
+                                            <button class="btn btn-outline-danger"
+                                                    @onclick="() => Revoke(c.Id)"
+                                                    disabled="@_busy">
+                                                Revogar
+                                            </button>
+                                        }
+                                    </div>
                                 </td>
                             </tr>
                         }
@@ -86,6 +107,34 @@ else
         _loading = false;
     }
 
+    private async Task Sync(Guid id)
+    {
+        _busy = true;
+        _error = null;
+        _success = null;
+        var result = await Mediator.Send(new SyncBankConnectionCommand(id));
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+        {
+            _success = "Sincronização concluída.";
+            await LoadAsync();
+        }
+        _busy = false;
+    }
+
+    private async Task Reconnect(Guid id)
+    {
+        _busy = true;
+        _error = null;
+        var result = await Mediator.Send(new ReconnectBankConnectionCommand(id));
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+            Nav.NavigateTo(result.Value, forceLoad: true);
+        _busy = false;
+    }
+
     private async Task Revoke(Guid id)
     {
         _busy = true;
@@ -100,4 +149,17 @@ else
         }
         _busy = false;
     }
+
+    private static bool NeedsReconnect(string status) =>
+        string.Equals(status, "RequiresReauth", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(status, "Expired", StringComparison.OrdinalIgnoreCase);
+
+    private static string StatusBadge(string status) => status switch
+    {
+        "Connected" => "text-bg-success",
+        "RequiresReauth" or "Expired" => "text-bg-warning",
+        "Revoked" => "text-bg-dark",
+        "Error" => "text-bg-danger",
+        _ => "text-bg-secondary"
+    };
 }

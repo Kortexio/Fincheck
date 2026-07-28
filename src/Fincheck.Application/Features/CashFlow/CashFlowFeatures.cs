@@ -102,7 +102,11 @@ public sealed class GetCashFlowDashboardQueryHandler : IRequestHandler<GetCashFl
         var low = projected - spread;
         var high = projected + spread;
 
-        var riskInsight = (await _insights.ListAsync(_tenantContext.TenantId, AiInsightType.InsolvencyRisk, cancellationToken))
+        var riskInsight = (await _insights.ListAsync(
+                _tenantContext.TenantId,
+                AiInsightType.InsolvencyRisk,
+                includeDismissed: false,
+                cancellationToken))
             .OrderByDescending(i => i.GeneratedAt)
             .FirstOrDefault();
         int? riskScore = null;

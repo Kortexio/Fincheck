@@ -15,7 +15,9 @@ public static class FincheckApiEndpoints
 {
     public static IEndpointRouteBuilder MapFincheckApi(this IEndpointRouteBuilder app)
     {
-        var api = app.MapGroup("/api").RequireAuthorization();
+        var api = app.MapGroup("/api")
+            .RequireAuthorization()
+            .DisableAntiforgery();
 
         api.MapPost("/invoices/{id:guid}/approve", async (Guid id, ISender sender, CancellationToken ct) =>
         {
@@ -190,7 +192,7 @@ public static class FincheckApiEndpoints
             await uow.SaveChangesAsync(ct);
             logger.LogInformation("Mollie webhook: tenant {TenantId} plan set to {Plan}", tenant.Id.Value, plan);
             return Results.Ok();
-        }).AllowAnonymous();
+        }).AllowAnonymous().DisableAntiforgery();
 
         app.MapPost("/api/webhooks/banking/{provider}", async (
             string provider,
@@ -248,7 +250,7 @@ public static class FincheckApiEndpoints
                 logger.LogError(ex, "Banking webhook ({Provider}) threw unexpectedly.", provider);
                 return Results.Ok(new { synced = 0, message = "Webhook processing failed." });
             }
-        }).AllowAnonymous();
+        }).AllowAnonymous().DisableAntiforgery();
 
         return app;
     }

@@ -1,56 +1,72 @@
 @page "/insights"
 @attribute [Authorize]
-@rendermode InteractiveServer
+@rendermode FincheckRenderMode.NoPrerender
+@using Fincheck.Application.Abstractions
 @using Fincheck.Application.Features.Insights
 @using Fincheck.Application.Features.Suppliers
+@using Fincheck.Domain.Enums
 @inject IMediator Mediator
+@inject Fincheck.Application.Abstractions.IAuthorizationService AppAuthorization
+@inject ICurrentUser CurrentUser
+@inject ITenantContext TenantContext
 
 <PageTitle>Insights IA</PageTitle>
 
 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
     <h3 class="mb-0">Insights IA</h3>
-    <div class="btn-group flex-wrap">
-        <button class="btn btn-primary" @onclick="GenerateBriefing" disabled="@_busy">
-            <i class="bi bi-robot me-1"></i>Briefing
-        </button>
-        <button class="btn btn-outline-primary" @onclick="DetectAnomalies" disabled="@_busy">
-            Anomalias
-        </button>
-        <button class="btn btn-outline-primary" @onclick="AnalyzeExpenses" disabled="@_busy">
-            Despesas
-        </button>
-        <button class="btn btn-outline-primary" @onclick="AnalyzeSuppliers" disabled="@_busy">
-            Fornecedores
-        </button>
-        <button class="btn btn-outline-primary" @onclick="DetectRecurring" disabled="@_busy">
-            Recorrentes
-        </button>
-        <button class="btn btn-outline-primary" @onclick="DetectInvoiceContracts" disabled="@_busy">
-            Contratos fatura
-        </button>
-        <button class="btn btn-outline-primary" @onclick="GenerateRecommendations" disabled="@_busy">
-            Recomendações
-        </button>
-        <button class="btn btn-outline-primary" @onclick="AssessRisk" disabled="@_busy">
-            Risco
-        </button>
-        <button class="btn btn-outline-primary" @onclick="() => ComparePeriods(false)" disabled="@_busy">
-            MoM
-        </button>
-        <button class="btn btn-outline-primary" @onclick="() => ComparePeriods(true)" disabled="@_busy">
-            YoY
-        </button>
-        <button class="btn btn-outline-primary" @onclick="DetectSeasonality" disabled="@_busy">
-            Sazonalidade
-        </button>
-        <button class="btn btn-outline-success" @onclick="SuggestNegotiations" disabled="@_busy">
-            Sugerir negociações
-        </button>
-        <a class="btn btn-outline-secondary" href="/insights/chat">Chat</a>
-    </div>
+    <a class="btn btn-outline-secondary" href="/insights/chat">Chat financeiro</a>
 </div>
 
 <ResultAlert ErrorMessage="@_error" SuccessMessage="@_success" />
+
+<div class="card mb-3">
+    <div class="card-body">
+        @if (_canGenerate)
+        {
+            <div class="d-flex flex-wrap gap-2 mb-3">
+                <button class="btn btn-primary" @onclick="GenerateBriefing" disabled="@_busy">
+                    <i class="bi bi-robot me-1"></i>Briefing
+                </button>
+                <button class="btn btn-outline-primary" @onclick="DetectAnomalies" disabled="@_busy">Anomalias</button>
+                <button class="btn btn-outline-primary" @onclick="AnalyzeExpenses" disabled="@_busy">Despesas</button>
+                <div class="dropdown">
+                    <button class="btn btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" disabled="@_busy">
+                        Mais análises
+                    </button>
+                    <ul class="dropdown-menu">
+                        <li><button class="dropdown-item" type="button" @onclick="AnalyzeSuppliers">Fornecedores</button></li>
+                        <li><button class="dropdown-item" type="button" @onclick="DetectRecurring">Recorrentes</button></li>
+                        <li><button class="dropdown-item" type="button" @onclick="DetectInvoiceContracts">Contratos fatura</button></li>
+                        <li><button class="dropdown-item" type="button" @onclick="GenerateRecommendations">Recomendações</button></li>
+                        <li><button class="dropdown-item" type="button" @onclick="AssessRisk">Risco</button></li>
+                        <li><button class="dropdown-item" type="button" @onclick="() => ComparePeriods(false)">MoM</button></li>
+                        <li><button class="dropdown-item" type="button" @onclick="() => ComparePeriods(true)">YoY</button></li>
+                        <li><button class="dropdown-item" type="button" @onclick="DetectSeasonality">Sazonalidade</button></li>
+                        <li><button class="dropdown-item" type="button" @onclick="SuggestNegotiations">Negociações</button></li>
+                    </ul>
+                </div>
+            </div>
+        }
+        <div class="row g-2 align-items-end">
+            <div class="col-md-4">
+                <label class="form-label">Tipo</label>
+                <InputSelect class="form-select" @bind-Value="_typeFilter" @bind-Value:after="LoadAsync">
+                    <option value="">Todos</option>
+                    @foreach (AiInsightType t in Enum.GetValues<AiInsightType>())
+                    {
+                        <option value="@((int)t)">@TypeLabel(t)</option>
+                    }
+                </InputSelect>
+            </div>
+            <div class="col-md-4">
+                <div class="form-check mt-4">
+                    <input class="form-check-input" type="checkbox" id="showDismissed" @bind="_includeDismissed" @bind:after="LoadAsync" />
+                    <label class="form-check-label" for="showDismissed">Mostrar dispensados</label>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
 
 @if (_loading)
 {
@@ -60,7 +76,7 @@ else if (_items is null || _items.Count == 0)
 {
     <div class="card">
         <div class="card-body">
-            <EmptyState Message="Ainda não há insights. Gere um briefing, anomalias, despesas ou pagamentos recorrentes." Icon="bi-lightbulb" />
+            <EmptyState Message="Ainda não há insights. Gere um briefing, anomalias ou análise de despesas." Icon="bi-lightbulb" />
         </div>
     </div>
 }
@@ -68,11 +84,37 @@ else
 {
     @foreach (var insight in _items)
     {
-        <div class="card mb-3">
-            <div class="card-header">
-                <h3 class="card-title">@insight.Title</h3>
-                <div class="card-tools">
-                    <span class="badge @BadgeClass(insight.Type)">@TypeLabel(insight.Type)</span>
+        <div class="card mb-3 @(insight.Status == AiInsightStatus.Dismissed ? "opacity-75" : null)">
+            <div class="card-header d-flex justify-content-between align-items-start flex-wrap gap-2">
+                <div>
+                    <h3 class="card-title mb-1">@insight.Title</h3>
+                    <div class="d-flex flex-wrap gap-1">
+                        <span class="badge @BadgeClass(insight.Type)">@TypeLabel(insight.Type)</span>
+                        @if (insight.Confidence < 50)
+                        {
+                            <span class="badge text-bg-warning">Confiança baixa (@insight.Confidence.ToString("0")%)</span>
+                        }
+                        else
+                        {
+                            <span class="badge text-bg-secondary">@insight.Confidence.ToString("0")%</span>
+                        }
+                        @if (insight.Status == AiInsightStatus.Dismissed)
+                        {
+                            <span class="badge text-bg-dark">Dispensado</span>
+                        }
+                    </div>
+                </div>
+                <div class="btn-group btn-group-sm">
+                    <a class="btn btn-outline-secondary"
+                       href="@($"/insights/chat?q={Uri.EscapeDataString($"Explica este insight: {insight.Title}. {insight.Body}")}")">
+                        Chat
+                    </a>
+                    @if (_canGenerate && insight.Status == AiInsightStatus.Active)
+                    {
+                        <button class="btn btn-outline-secondary" @onclick="() => DismissAsync(insight.Id)" disabled="@_busy">
+                            Dispensar
+                        </button>
+                    }
                 </div>
             </div>
             <div class="card-body">
@@ -89,21 +131,54 @@ else
 @code {
     private bool _loading = true;
     private bool _busy;
+    private bool _canGenerate;
     private string? _error;
     private string? _success;
+    private string _typeFilter = string.Empty;
+    private bool _includeDismissed;
     private IReadOnlyList<InsightDto>? _items;
 
-    protected override async Task OnInitializedAsync() => await LoadAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        if (TenantContext.HasTenant && CurrentUser.IsAuthenticated)
+        {
+            var decision = await AppAuthorization.EvaluateAsync(
+                new AccessRequest(
+                    Permission.GenerateInsights,
+                    TenantContext.TenantId,
+                    CurrentUser.ExternalId));
+            _canGenerate = decision.IsPermitted;
+        }
+
+        await LoadAsync();
+    }
 
     private async Task LoadAsync()
     {
         _loading = true;
-        var result = await Mediator.Send(new ListInsightsQuery());
+        AiInsightType? type = int.TryParse(_typeFilter, out var t) ? (AiInsightType)t : null;
+        var result = await Mediator.Send(new ListInsightsQuery(type, _includeDismissed));
         if (result.IsFailure)
             _error = result.Error.ToString();
         else
             _items = result.Value;
         _loading = false;
+    }
+
+    private async Task DismissAsync(Guid id)
+    {
+        _busy = true;
+        _error = null;
+        _success = null;
+        var result = await Mediator.Send(new DismissInsightCommand(id));
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+        {
+            _success = "Insight dispensado.";
+            await LoadAsync();
+        }
+        _busy = false;
     }
 
     private async Task RunAsync(Func<Task<(bool Ok, string Message)>> action)
@@ -131,89 +206,67 @@ else
     private Task GenerateBriefing() => RunAsync(async () =>
     {
         var result = await Mediator.Send(new GenerateWeeklyBriefingCommand());
-        return result.IsFailure
-            ? (false, result.Error.ToString())
-            : (true, "Briefing semanal gerado.");
+        return result.IsFailure ? (false, result.Error.ToString()) : (true, "Briefing semanal gerado.");
     });
 
     private Task DetectAnomalies() => RunAsync(async () =>
     {
         var result = await Mediator.Send(new DetectAnomaliesCommand());
-        return result.IsFailure
-            ? (false, result.Error.ToString())
-            : (true, $"{result.Value} anomalia(s) detetada(s).");
+        return result.IsFailure ? (false, result.Error.ToString()) : (true, $"{result.Value} anomalia(s) detetada(s).");
     });
 
     private Task AnalyzeExpenses() => RunAsync(async () =>
     {
         var result = await Mediator.Send(new AnalyzeExpensesCommand());
-        return result.IsFailure
-            ? (false, result.Error.ToString())
-            : (true, "Análise de despesas gerada.");
+        return result.IsFailure ? (false, result.Error.ToString()) : (true, "Análise de despesas gerada.");
     });
 
     private Task DetectRecurring() => RunAsync(async () =>
     {
         var result = await Mediator.Send(new DetectRecurringPaymentsCommand());
-        return result.IsFailure
-            ? (false, result.Error.ToString())
-            : (true, $"{result.Value} pagamento(s) recorrente(s) detetado(s).");
+        return result.IsFailure ? (false, result.Error.ToString()) : (true, $"{result.Value} pagamento(s) recorrente(s).");
     });
 
     private Task AnalyzeSuppliers() => RunAsync(async () =>
     {
         var result = await Mediator.Send(new AnalyzeSupplierExpensesCommand());
-        return result.IsFailure
-            ? (false, result.Error.ToString())
-            : (true, $"{result.Value} insight(s) de fornecedores gerado(s).");
+        return result.IsFailure ? (false, result.Error.ToString()) : (true, $"{result.Value} insight(s) de fornecedores.");
     });
 
     private Task DetectInvoiceContracts() => RunAsync(async () =>
     {
         var result = await Mediator.Send(new DetectRecurringInvoiceContractsCommand());
-        return result.IsFailure
-            ? (false, result.Error.ToString())
-            : (true, $"{result.Value} contrato(s) recorrente(s) detetado(s).");
+        return result.IsFailure ? (false, result.Error.ToString()) : (true, $"{result.Value} contrato(s) recorrente(s).");
     });
 
     private Task GenerateRecommendations() => RunAsync(async () =>
     {
         var result = await Mediator.Send(new GenerateRecommendationsCommand());
-        return result.IsFailure
-            ? (false, result.Error.ToString())
-            : (true, "Recomendações geradas.");
+        return result.IsFailure ? (false, result.Error.ToString()) : (true, "Recomendações geradas.");
     });
 
     private Task AssessRisk() => RunAsync(async () =>
     {
         var result = await Mediator.Send(new AssessInsolvencyRiskCommand());
-        return result.IsFailure
-            ? (false, result.Error.ToString())
-            : (true, "Risco de insolvência avaliado.");
+        return result.IsFailure ? (false, result.Error.ToString()) : (true, "Risco de insolvência avaliado.");
     });
 
     private Task ComparePeriods(bool yoy) => RunAsync(async () =>
     {
         var result = await Mediator.Send(new ComparePeriodsCommand(yoy));
-        return result.IsFailure
-            ? (false, result.Error.ToString())
-            : (true, yoy ? "Comparação YoY gerada." : "Comparação MoM gerada.");
+        return result.IsFailure ? (false, result.Error.ToString()) : (true, yoy ? "Comparação YoY gerada." : "Comparação MoM gerada.");
     });
 
     private Task DetectSeasonality() => RunAsync(async () =>
     {
         var result = await Mediator.Send(new DetectSeasonalityCommand());
-        return result.IsFailure
-            ? (false, result.Error.ToString())
-            : (true, "Análise de sazonalidade gerada.");
+        return result.IsFailure ? (false, result.Error.ToString()) : (true, "Análise de sazonalidade gerada.");
     });
 
     private Task SuggestNegotiations() => RunAsync(async () =>
     {
         var result = await Mediator.Send(new GenerateNegotiationSuggestionsCommand());
-        return result.IsFailure
-            ? (false, result.Error.ToString())
-            : (true, $"{result.Value} sugestão(ões) de negociação gerada(s).");
+        return result.IsFailure ? (false, result.Error.ToString()) : (true, $"{result.Value} sugestão(ões) de negociação.");
     });
 
     private static string BadgeClass(AiInsightType type) => type switch

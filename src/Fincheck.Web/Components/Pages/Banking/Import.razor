@@ -1,64 +1,128 @@
 @page "/banking/import"
 @attribute [Authorize]
-@rendermode InteractiveServer
+@rendermode FincheckRenderMode.NoPrerender
 @using Fincheck.Application.Features.Banking
 @inject IMediator Mediator
 
-<PageTitle>Importar CSV</PageTitle>
+<PageTitle>Importar extratos</PageTitle>
 
-<div class="d-flex justify-content-between align-items-center mb-3">
-    <h3 class="mb-0">Importar transações CSV</h3>
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <h3 class="mb-0">Importar extratos</h3>
     <a class="btn btn-outline-secondary" href="/banking/transactions">Ver transações</a>
 </div>
 
 <ResultAlert ErrorMessage="@_error" SuccessMessage="@_success" />
 
-<div class="card">
-    <div class="card-header">
-        <h3 class="card-title">CSV (Date, Description, Amount)</h3>
-    </div>
-    <div class="card-body">
-        <p class="text-muted">
-            Cabeçalhos flexíveis (Date/Data, Description/Descrição, Amount/Valor). A conta selecionada
-            (ou a primeira disponível) recebe as linhas importadas.
-        </p>
+<div class="mb-3">
+    <label class="form-label">Conta destino</label>
+    <select class="form-select" @bind="_accountId" style="max-width: 420px;">
+        <option value="">Automático (IBAN / nº do extrato)</option>
+        @if (_accounts is not null)
+        {
+            @foreach (var a in _accounts)
+            {
+                <option value="@a.Id">@a.BankName — @a.Iban (@a.Currency)</option>
+            }
+        }
+    </select>
+    <div class="form-text">Deixe em automático para criar ou reutilizar a conta certa por IBAN. Só escolha uma conta se quiser forçar o destino.</div>
+</div>
 
-        <div class="mb-3">
-            <label class="form-label">Conta</label>
-            <select class="form-select" @bind="_accountId">
-                <option value="">Primeira conta disponível</option>
-                @if (_accounts is not null)
-                {
-                    @foreach (var a in _accounts)
+<div class="row g-3">
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-header">
+                <h3 class="card-title mb-0">Extrato PDF (IA)</h3>
+            </div>
+            <div class="card-body">
+                <p class="text-muted">
+                    Extrai movimentos e, quando o PDF traz IBAN/titular/NIF, pode criar a conta e completar a empresa.
+                </p>
+
+                <div class="mb-3">
+                    <label class="form-label">Ficheiro PDF</label>
+                    <InputFile class="form-control" OnChange="OnPdfSelected" accept=".pdf,application/pdf" disabled="@_busy" />
+                    @if (!string.IsNullOrWhiteSpace(_pdfFileName))
                     {
-                        <option value="@a.Id">@a.BankName — @a.Iban (@a.Currency)</option>
+                        <div class="form-text">Selecionado: @_pdfFileName (@FormatSize(_pdfBytes?.Length ?? 0))</div>
                     }
-                }
-            </select>
-        </div>
+                </div>
 
-        <div class="mb-3">
-            <label class="form-label">Ficheiro CSV</label>
-            <InputFile class="form-control" OnChange="OnFileSelected" accept=".csv,text/csv,text/plain" />
-        </div>
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="checkbox" id="createAccount" @bind="_createAccount" disabled="@_busy" />
+                    <label class="form-check-label" for="createAccount">Criar conta bancária automaticamente a partir do IBAN/nº do extrato</label>
+                </div>
+                <div class="form-check mb-3">
+                    <input class="form-check-input" type="checkbox" id="updateCompany" @bind="_updateCompany" disabled="@_busy" />
+                    <label class="form-check-label" for="updateCompany">Atualizar dados da PME (titular, NIF, morada) quando o extrato os tiver</label>
+                </div>
 
-        <div class="mb-3">
-            <label class="form-label">Ou cole o conteúdo</label>
-            <textarea class="form-control font-monospace" rows="12" @bind="_csv" placeholder="Date,Description,Amount&#10;2026-01-15,Continente,-45.20&#10;2026-01-16,Salário,2500.00"></textarea>
+                <button class="btn btn-primary" @onclick="ImportPdfAsync" disabled="@(_busy || _pdfBytes is null)">
+                    @if (_busy && _mode == "pdf")
+                    {
+                        <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                        <span>A extrair…</span>
+                    }
+                    else
+                    {
+                        <i class="bi bi-file-earmark-pdf me-1"></i>
+                        <span>Extrair e importar PDF</span>
+                    }
+                </button>
+            </div>
         </div>
+    </div>
 
-        <button class="btn btn-primary" @onclick="ImportAsync" disabled="@_busy">
-            <i class="bi bi-upload me-1"></i>Importar
-        </button>
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-header">
+                <h3 class="card-title mb-0">CSV (manual)</h3>
+            </div>
+            <div class="card-body">
+                <p class="text-muted">
+                    Cabeçalhos flexíveis (Date/Data, Description/Descrição, Amount/Valor).
+                </p>
+
+                <div class="mb-3">
+                    <label class="form-label">Ficheiro CSV</label>
+                    <InputFile class="form-control" OnChange="OnCsvFileSelected" accept=".csv,text/csv,text/plain" disabled="@_busy" />
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Ou cole o conteúdo</label>
+                    <textarea class="form-control font-monospace" rows="8" @bind="_csv"
+                              disabled="@_busy"
+                              placeholder="Date,Description,Amount&#10;2026-01-15,Continente,-45.20&#10;2026-01-16,Salário,2500.00"></textarea>
+                </div>
+
+                <button class="btn btn-outline-primary" @onclick="ImportCsvAsync" disabled="@(_busy || string.IsNullOrWhiteSpace(_csv))">
+                    @if (_busy && _mode == "csv")
+                    {
+                        <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                        <span>A importar…</span>
+                    }
+                    else
+                    {
+                        <i class="bi bi-upload me-1"></i>
+                        <span>Importar CSV</span>
+                    }
+                </button>
+            </div>
+        </div>
     </div>
 </div>
 
 @code {
     private bool _busy;
+    private string _mode = string.Empty;
     private string? _error;
     private string? _success;
     private string _csv = string.Empty;
     private string _accountId = string.Empty;
+    private string? _pdfFileName;
+    private byte[]? _pdfBytes;
+    private bool _createAccount = true;
+    private bool _updateCompany = true;
     private IReadOnlyList<BankAccountDto>? _accounts;
 
     protected override async Task OnInitializedAsync()
@@ -70,7 +134,7 @@
             _error = result.Error.ToString();
     }
 
-    private async Task OnFileSelected(InputFileChangeEventArgs e)
+    private async Task OnCsvFileSelected(InputFileChangeEventArgs e)
     {
         _error = null;
         try
@@ -81,13 +145,89 @@
         }
         catch (Exception ex)
         {
-            _error = $"Falha ao ler ficheiro: {ex.Message}";
+            _error = $"Falha ao ler CSV: {ex.Message}";
         }
     }
 
-    private async Task ImportAsync()
+    private async Task OnPdfSelected(InputFileChangeEventArgs e)
+    {
+        _error = null;
+        _success = null;
+        _pdfFileName = e.File.Name;
+        try
+        {
+            await using var stream = e.File.OpenReadStream(maxAllowedSize: 15 * 1024 * 1024);
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms);
+            _pdfBytes = ms.ToArray();
+        }
+        catch (Exception ex)
+        {
+            _pdfBytes = null;
+            _error = $"Falha ao ler PDF: {ex.Message}";
+        }
+    }
+
+    private async Task ImportPdfAsync()
+    {
+        if (_pdfBytes is null)
+        {
+            _error = "Selecione um ficheiro PDF.";
+            return;
+        }
+
+        _busy = true;
+        _mode = "pdf";
+        _error = null;
+        _success = null;
+
+        try
+        {
+            Guid? accountId = Guid.TryParse(_accountId, out var id) ? id : null;
+            var result = await Mediator.Send(new ImportBankStatementPdfCommand(
+                accountId,
+                _pdfFileName ?? "extrato.pdf",
+                _pdfBytes,
+                _createAccount,
+                _updateCompany));
+
+            if (result.IsFailure)
+                _error = result.Error.ToString();
+            else
+            {
+                var r = result.Value;
+                var parts = new List<string>
+                {
+                    $"{r.ImportedCount} movimentação(ões) importada(s)"
+                };
+                if (r.AccountCreated)
+                    parts.Add($"conta criada{(string.IsNullOrWhiteSpace(r.Iban) ? "" : $" ({r.Iban})")}");
+                if (!string.IsNullOrWhiteSpace(r.Swift))
+                    parts.Add($"SWIFT {r.Swift}");
+                if (r.CompanyUpdated)
+                    parts.Add("dados da empresa atualizados");
+                if (!string.IsNullOrWhiteSpace(r.BankName))
+                    parts.Add(r.BankName);
+                _success = string.Join(" · ", parts) + $". Confiança: {(r.Confidence * 100):0}%.";
+
+                var refreshed = await Mediator.Send(new ListBankAccountsQuery());
+                if (refreshed.IsSuccess)
+                    _accounts = refreshed.Value;
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = $"Falha na importação do PDF: {ex.GetBaseException().Message}";
+        }
+
+        _busy = false;
+        _mode = string.Empty;
+    }
+
+    private async Task ImportCsvAsync()
     {
         _busy = true;
+        _mode = "csv";
         _error = null;
         _success = null;
 
@@ -96,8 +236,14 @@
         if (result.IsFailure)
             _error = result.Error.ToString();
         else
-            _success = $"{result.Value} transação(ões) importada(s).";
+            _success = $"{result.Value} transação(ões) importada(s) do CSV.";
 
         _busy = false;
+        _mode = string.Empty;
     }
+
+    private static string FormatSize(int bytes) =>
+        bytes < 1024 ? $"{bytes} B" :
+        bytes < 1024 * 1024 ? $"{bytes / 1024.0:0.0} KB" :
+        $"{bytes / (1024.0 * 1024.0):0.0} MB";
 }

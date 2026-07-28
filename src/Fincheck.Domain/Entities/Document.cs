@@ -16,7 +16,9 @@ public sealed class Document : Entity
         string fileName,
         ConfidenceScore confidence,
         DateTimeOffset receivedAt,
-        string? extractionJson = null)
+        string? extractionJson = null,
+        string? storagePath = null,
+        string? contentHash = null)
     {
         Id = id;
         TenantId = tenantId;
@@ -28,6 +30,8 @@ public sealed class Document : Entity
         Confidence = confidence;
         ReceivedAt = receivedAt;
         ExtractionJson = extractionJson;
+        StoragePath = storagePath;
+        ContentHash = contentHash;
     }
 
     public DocumentId Id { get; }
@@ -40,6 +44,8 @@ public sealed class Document : Entity
     public ConfidenceScore Confidence { get; private set; }
     public DateTimeOffset ReceivedAt { get; }
     public string? ExtractionJson { get; private set; }
+    public string? StoragePath { get; private set; }
+    public string? ContentHash { get; private set; }
 
     public static Document Create(
         TenantId tenantId,
@@ -73,6 +79,12 @@ public sealed class Document : Entity
     public void SetExtractionJson(string? json) =>
         ExtractionJson = string.IsNullOrWhiteSpace(json) ? null : json;
 
+    public void SetStoredFile(string storagePath, string contentHash)
+    {
+        StoragePath = storagePath.Trim();
+        ContentHash = contentHash.Trim().ToLowerInvariant();
+    }
+
     public void MarkNeedsReview() => Status = DocumentStatus.NeedsReview;
 
     public void LinkToInvoice(InvoiceId invoiceId)
@@ -95,6 +107,9 @@ public sealed class Document : Entity
         string fileName,
         ConfidenceScore confidence,
         DateTimeOffset receivedAt,
-        string? extractionJson = null) =>
-        new(id, tenantId, invoiceId, type, status, sourceEmailId, fileName, confidence, receivedAt, extractionJson);
+        string? extractionJson = null,
+        string? storagePath = null,
+        string? contentHash = null) =>
+        new(id, tenantId, invoiceId, type, status, sourceEmailId, fileName, confidence, receivedAt,
+            extractionJson, storagePath, contentHash);
 }

@@ -12,6 +12,7 @@ obj/
 fincheck.db
 fincheck.db-*
 Data/*.db*
+**/Data/dp-keys/
 
 ## Node
 node_modules/
@@ -22,6 +23,7 @@ appsettings.*.local.json
 *.pfx
 .env
 .DS_Store
+**/App_Data/
 
 ## IDE
 .idea/

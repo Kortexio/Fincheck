@@ -1,6 +1,6 @@
 @page "/billing/demo/checkout"
 @attribute [Authorize]
-@rendermode InteractiveServer
+@rendermode FincheckRenderMode.NoPrerender
 @using Fincheck.Application.Features.Subscriptions
 @using Fincheck.Domain.Enums
 @inject IMediator Mediator

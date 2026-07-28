@@ -7,6 +7,7 @@ using Fincheck.Shared;
 
 namespace Fincheck.Domain.Entities;
 
+/// <summary>SaaS catalog entry for a PME tenant (schema, plan, status). Company profile lives in the tenant schema.</summary>
 public sealed class Tenant : AggregateRoot
 {
     private Tenant(
@@ -26,6 +27,7 @@ public sealed class Tenant : AggregateRoot
     }
 
     public TenantId Id { get; }
+    /// <summary>Commercial name mirror (kept in sync with Company.Name for catalog/admin).</summary>
     public string Name { get; private set; }
     public string SchemaName { get; }
     public SubscriptionPlan Plan { get; private set; }
@@ -49,6 +51,15 @@ public sealed class Tenant : AggregateRoot
             DateTimeOffset.UtcNow);
     }
 
+    public Result Rename(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return DomainErrors.Tenant.NameRequired;
+
+        Name = name.Trim();
+        return Result.Success();
+    }
+
     public Result ChangePlan(SubscriptionPlan newPlan)
     {
         if (Plan == newPlan)
@@ -66,7 +77,7 @@ public sealed class Tenant : AggregateRoot
 
     public void Cancel() => Status = TenantStatus.Cancelled;
 
-    /// <summary>RGPD anonymization — redacts company name and suspends the tenant.</summary>
+    /// <summary>RGPD anonymization — redacts catalog name and suspends the tenant.</summary>
     public void Anonymize()
     {
         Name = "REDACTED";

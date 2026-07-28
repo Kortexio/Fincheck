@@ -34,6 +34,48 @@ internal static class DomainMappers
         e.Status = (int)d.Status;
     }
 
+    public static Company ToDomain(CompanyEntity e) =>
+        Company.Rehydrate(
+            CompanyId.From(e.Id),
+            TenantId.From(e.TenantId),
+            e.Name,
+            e.LegalName,
+            e.Nif is null ? null : Nif.Rehydrate(e.Nif),
+            e.AddressLine,
+            e.City,
+            e.PostalCode,
+            e.Country,
+            e.Phone,
+            e.ContactEmail);
+
+    public static CompanyEntity ToPersistence(Company d) => new()
+    {
+        Id = d.Id.Value,
+        TenantId = d.TenantId.Value,
+        Name = d.Name,
+        LegalName = d.LegalName,
+        Nif = d.Nif?.Value,
+        AddressLine = d.AddressLine,
+        City = d.City,
+        PostalCode = d.PostalCode,
+        Country = d.Country,
+        Phone = d.Phone,
+        ContactEmail = d.ContactEmail
+    };
+
+    public static void Apply(Company d, CompanyEntity e)
+    {
+        e.Name = d.Name;
+        e.LegalName = d.LegalName;
+        e.Nif = d.Nif?.Value;
+        e.AddressLine = d.AddressLine;
+        e.City = d.City;
+        e.PostalCode = d.PostalCode;
+        e.Country = d.Country;
+        e.Phone = d.Phone;
+        e.ContactEmail = d.ContactEmail;
+    }
+
     public static Membership ToDomain(MembershipEntity e) =>
         Membership.Rehydrate(
             MembershipId.From(e.Id),
@@ -133,7 +175,9 @@ internal static class DomainMappers
             e.BankName,
             (Currency)e.Currency,
             Money.FromSigned(e.BalanceAmount, (Currency)e.Currency),
-            e.LastSyncedAt);
+            e.LastSyncedAt,
+            SwiftCode.Rehydrate(e.Swift),
+            e.ExternalAccountId);
 
     public static BankAccountEntity ToPersistence(BankAccount d) => new()
     {
@@ -141,18 +185,22 @@ internal static class DomainMappers
         TenantId = d.TenantId.Value,
         BankConnectionId = d.BankConnectionId.Value,
         Iban = d.Iban.Value,
+        Swift = d.Swift?.Value,
         BankName = d.BankName,
         Currency = (int)d.Currency,
         BalanceAmount = d.Balance.Amount,
-        LastSyncedAt = d.LastSyncedAt
+        LastSyncedAt = d.LastSyncedAt,
+        ExternalAccountId = d.ExternalAccountId
     };
 
     public static void Apply(BankAccount d, BankAccountEntity e)
     {
         e.Iban = d.Iban.Value;
+        e.Swift = d.Swift?.Value;
         e.BankName = d.BankName;
         e.BalanceAmount = d.Balance.Amount;
         e.LastSyncedAt = d.LastSyncedAt;
+        e.ExternalAccountId = d.ExternalAccountId;
     }
 
     public static BankTransaction ToDomain(BankTransactionEntity e) =>
@@ -183,7 +231,10 @@ internal static class DomainMappers
 
     public static void Apply(BankTransaction d, BankTransactionEntity e)
     {
+        e.Amount = d.Amount.Amount;
+        e.Currency = (int)d.Amount.Currency;
         e.Description = d.Description;
+        e.BookedAt = d.BookedAt;
         e.CategoryId = d.CategoryId?.Value;
         e.IsCategorized = d.IsCategorized;
         e.IsAnomaly = d.IsAnomaly;
@@ -297,7 +348,9 @@ internal static class DomainMappers
             e.FileName,
             ConfidenceScore.Rehydrate(e.Confidence),
             e.ReceivedAt,
-            e.ExtractionJson);
+            e.ExtractionJson,
+            e.StoragePath,
+            e.ContentHash);
 
     public static DocumentEntity ToPersistence(Document d) => new()
     {
@@ -310,7 +363,9 @@ internal static class DomainMappers
         FileName = d.FileName,
         Confidence = d.Confidence.Value,
         ReceivedAt = d.ReceivedAt,
-        ExtractionJson = d.ExtractionJson
+        ExtractionJson = d.ExtractionJson,
+        StoragePath = d.StoragePath,
+        ContentHash = d.ContentHash
     };
 
     public static void Apply(Document d, DocumentEntity e)
@@ -320,6 +375,8 @@ internal static class DomainMappers
         e.Status = (int)d.Status;
         e.Confidence = d.Confidence.Value;
         e.ExtractionJson = d.ExtractionJson;
+        e.StoragePath = d.StoragePath;
+        e.ContentHash = d.ContentHash;
     }
 
     public static AiInsight ToDomain(AiInsightEntity e) =>
@@ -331,7 +388,11 @@ internal static class DomainMappers
             e.Body,
             e.GeneratedAt,
             e.PeriodStart,
-            e.PeriodEnd);
+            e.PeriodEnd,
+            e.Confidence,
+            (AiInsightStatus)e.Status,
+            e.FactsJson,
+            e.DismissedAt);
 
     public static AiInsightEntity ToPersistence(AiInsight d) => new()
     {
@@ -342,8 +403,22 @@ internal static class DomainMappers
         Body = d.Body,
         GeneratedAt = d.GeneratedAt,
         PeriodStart = d.PeriodStart,
-        PeriodEnd = d.PeriodEnd
+        PeriodEnd = d.PeriodEnd,
+        Confidence = d.Confidence,
+        Status = (int)d.Status,
+        FactsJson = d.FactsJson,
+        DismissedAt = d.DismissedAt
     };
+
+    public static void Apply(AiInsight d, AiInsightEntity e)
+    {
+        e.Title = d.Title;
+        e.Body = d.Body;
+        e.Confidence = d.Confidence;
+        e.Status = (int)d.Status;
+        e.FactsJson = d.FactsJson;
+        e.DismissedAt = d.DismissedAt;
+    }
 
     public static AlertRule ToDomain(AlertRuleEntity e) =>
         AlertRule.Rehydrate(

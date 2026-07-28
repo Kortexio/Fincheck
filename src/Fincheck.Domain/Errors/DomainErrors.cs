@@ -28,6 +28,12 @@ public static class DomainErrors
             Error.Validation("Iban.Invalid", "IBAN format is invalid.");
     }
 
+    public static class Swift
+    {
+        public static readonly Error Invalid =
+            Error.Validation("Swift.Invalid", "SWIFT/BIC must have 8 or 11 characters (e.g. CGDIPTPL).");
+    }
+
     public static class Email
     {
         public static readonly Error Empty =
@@ -53,6 +59,15 @@ public static class DomainErrors
 
         public static readonly Error NotFound =
             Error.NotFound("Tenant.NotFound", "Tenant was not found.");
+    }
+
+    public static class Company
+    {
+        public static readonly Error NameRequired =
+            Error.Validation("Company.NameRequired", "Company name is required.");
+
+        public static readonly Error NotFound =
+            Error.NotFound("Company.NotFound", "Company profile was not found.");
     }
 
     public static class Membership

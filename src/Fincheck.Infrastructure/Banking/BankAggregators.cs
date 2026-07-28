@@ -253,7 +253,10 @@ public sealed class EnableBankingAggregator : IBankAggregator
             var sessionId = TryGetString(doc.RootElement, "session_id") ?? state;
             SessionByConnection[connectionId.Value] = sessionId;
 
-            var (accounts, transactions) = await ParseSessionAccountsAsync(doc.RootElement, ct);
+            var (accounts, transactions) = await ParseSessionAccountsAsync(
+                doc.RootElement,
+                DateTime.UtcNow.AddDays(-90),
+                ct);
             if (accounts.Count == 0)
                 return await FallbackDemoAsync(connectionId, ct, sessionId);
 
@@ -271,7 +274,12 @@ public sealed class EnableBankingAggregator : IBankAggregator
         if (!HasCredentials)
             return await _demo.SyncAsync(connectionId, ct);
 
-        var sessionId = await ResolveSessionIdAsync(connectionId, ct);
+        var connection = await ResolveConnectionAsync(connectionId, ct);
+        var sessionId = connection?.ExternalConnectionId;
+        if (string.IsNullOrWhiteSpace(sessionId)
+            && SessionByConnection.TryGetValue(connectionId.Value, out var cached))
+            sessionId = cached;
+
         if (string.IsNullOrWhiteSpace(sessionId))
             return await _demo.SyncAsync(connectionId, ct);
 
@@ -279,6 +287,18 @@ public sealed class EnableBankingAggregator : IBankAggregator
         {
             await ApplyAuthHeaderAsync(ct);
             using var response = await _http.GetAsync($"sessions/{Uri.EscapeDataString(sessionId)}", ct);
+            if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized
+                or System.Net.HttpStatusCode.Forbidden)
+            {
+                _logger.LogWarning(
+                    "Enable Banking sync requires reauth for {ConnectionId}: {Status}",
+                    connectionId.Value,
+                    response.StatusCode);
+                if (connection is not null)
+                    connection.MarkRequiresReauth();
+                return new BankSyncResult(connectionId, [], [], sessionId, RequiresReauth: true);
+            }
+
             if (!response.IsSuccessStatusCode)
             {
                 _logger.LogWarning(
@@ -290,10 +310,13 @@ public sealed class EnableBankingAggregator : IBankAggregator
 
             await using var stream = await response.Content.ReadAsStreamAsync(ct);
             using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
-            var (accounts, transactions) = await ParseSessionAccountsAsync(doc.RootElement, ct);
+            var dateFrom = connection?.LastSyncedAt?.UtcDateTime.AddDays(-1)
+                           ?? DateTime.UtcNow.AddDays(-90);
+            var (accounts, transactions) = await ParseSessionAccountsAsync(doc.RootElement, dateFrom, ct);
             if (accounts.Count == 0)
                 return await _demo.SyncAsync(connectionId, ct);
 
+            SessionByConnection[connectionId.Value] = sessionId;
             return new BankSyncResult(connectionId, accounts, transactions, sessionId);
         }
         catch (Exception ex)
@@ -301,6 +324,13 @@ public sealed class EnableBankingAggregator : IBankAggregator
             _logger.LogWarning(ex, "Enable Banking Sync failed; falling back to demo.");
             return await _demo.SyncAsync(connectionId, ct);
         }
+    }
+
+    private async Task<BankConnection?> ResolveConnectionAsync(BankConnectionId connectionId, CancellationToken ct)
+    {
+        if (_tenantContext.HasTenant)
+            return await _connections.GetByIdAsync(connectionId, _tenantContext.TenantId, ct);
+        return await _connections.FindByIdAsync(connectionId, ct);
     }
 
     public Task<string> GetReconnectUrlAsync(BankConnectionId connectionId, CancellationToken ct = default)
@@ -430,14 +460,11 @@ public sealed class EnableBankingAggregator : IBankAggregator
 
     private async Task<string?> ResolveSessionIdAsync(BankConnectionId connectionId, CancellationToken ct)
     {
-        if (SessionByConnection.TryGetValue(connectionId.Value, out var cached))
-            return cached;
+        var connection = await ResolveConnectionAsync(connectionId, ct);
+        if (!string.IsNullOrWhiteSpace(connection?.ExternalConnectionId))
+            return connection.ExternalConnectionId;
 
-        if (!_tenantContext.HasTenant)
-            return null;
-
-        var connection = await _connections.GetByIdAsync(connectionId, _tenantContext.TenantId, ct);
-        return connection?.ExternalConnectionId;
+        return SessionByConnection.TryGetValue(connectionId.Value, out var cached) ? cached : null;
     }
 
     private Task ApplyAuthHeaderAsync(CancellationToken ct)
@@ -450,6 +477,7 @@ public sealed class EnableBankingAggregator : IBankAggregator
 
     private async Task<(List<SyncedAccount> Accounts, List<SyncedTransaction> Transactions)> ParseSessionAccountsAsync(
         JsonElement root,
+        DateTime dateFrom,
         CancellationToken ct)
     {
         var accounts = new List<SyncedAccount>();
@@ -478,7 +506,7 @@ public sealed class EnableBankingAggregator : IBankAggregator
             var localAccountId = BankAccountId.New();
             accounts.Add(new SyncedAccount(uid, iban, bankName, currency, balance));
 
-            foreach (var tx in await FetchTransactionsAsync(uid, localAccountId, currency, ct))
+            foreach (var tx in await FetchTransactionsAsync(uid, localAccountId, currency, dateFrom, ct))
                 transactions.Add(tx);
         }
 
@@ -518,14 +546,15 @@ public sealed class EnableBankingAggregator : IBankAggregator
         string accountUid,
         BankAccountId bankAccountId,
         Currency currency,
+        DateTime dateFrom,
         CancellationToken ct)
     {
         var result = new List<SyncedTransaction>();
         try
         {
-            var dateFrom = DateTime.UtcNow.AddDays(-90).ToString("yyyy-MM-dd");
+            var from = dateFrom.ToString("yyyy-MM-dd");
             using var response = await _http.GetAsync(
-                $"accounts/{Uri.EscapeDataString(accountUid)}/transactions?date_from={dateFrom}",
+                $"accounts/{Uri.EscapeDataString(accountUid)}/transactions?date_from={from}",
                 ct);
             if (!response.IsSuccessStatusCode)
                 return result;

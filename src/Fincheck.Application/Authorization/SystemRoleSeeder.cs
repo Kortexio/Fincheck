@@ -28,6 +28,7 @@ public static class SystemRoleSeeder
                 Permission.ViewCashFlow,
                 Permission.ManageAlerts,
                 Permission.ViewInsights,
+                Permission.GenerateInsights,
                 Permission.ManageTeam,
                 Permission.ManageRoles,
                 Permission.ManageSettings,
@@ -46,6 +47,7 @@ public static class SystemRoleSeeder
                 Permission.ViewCashFlow,
                 Permission.ManageAlerts,
                 Permission.ViewInsights,
+                Permission.GenerateInsights,
                 Permission.ExportReports,
                 Permission.ManageDocuments,
                 Permission.ReviewDocuments

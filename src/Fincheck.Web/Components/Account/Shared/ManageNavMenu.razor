@@ -1,29 +1,29 @@
+@using Microsoft.AspNetCore.Authentication
 @using Microsoft.AspNetCore.Identity
-@using Fincheck.Infrastructure.Identity
 
-@inject SignInManager<ApplicationUser> SignInManager
+@inject IAuthenticationSchemeProvider SchemeProvider
 
 <ul class="nav nav-pills flex-column">
     <li class="nav-item">
-        <NavLink class="nav-link" href="Account/Manage" Match="NavLinkMatch.All">Profile</NavLink>
+        <NavLink class="nav-link" href="/Account/Manage" Match="NavLinkMatch.All">Perfil</NavLink>
     </li>
     <li class="nav-item">
-        <NavLink class="nav-link" href="Account/Manage/Email">Email</NavLink>
+        <NavLink class="nav-link" href="/Account/Manage/Email">Email</NavLink>
     </li>
     <li class="nav-item">
-        <NavLink class="nav-link" href="Account/Manage/ChangePassword">Password</NavLink>
+        <NavLink class="nav-link" href="/Account/Manage/ChangePassword">Palavra-passe</NavLink>
     </li>
     @if (hasExternalLogins)
     {
         <li class="nav-item">
-            <NavLink class="nav-link" href="Account/Manage/ExternalLogins">External logins</NavLink>
+            <NavLink class="nav-link" href="/Account/Manage/ExternalLogins">Logins externos</NavLink>
         </li>
     }
     <li class="nav-item">
-        <NavLink class="nav-link" href="Account/Manage/TwoFactorAuthentication">Two-factor authentication</NavLink>
+        <NavLink class="nav-link" href="/Account/Manage/TwoFactorAuthentication">Autenticação 2FA</NavLink>
     </li>
     <li class="nav-item">
-        <NavLink class="nav-link" href="Account/Manage/PersonalData">Personal data</NavLink>
+        <NavLink class="nav-link" href="/Account/Manage/PersonalData">Dados pessoais</NavLink>
     </li>
 </ul>
 
@@ -32,6 +32,11 @@
 
     protected override async Task OnInitializedAsync()
     {
-        hasExternalLogins = (await SignInManager.GetExternalAuthenticationSchemesAsync()).Any();
+        // Use scheme provider (no EF) so Manage pages can load UserManager in parallel safely.
+        var schemes = await SchemeProvider.GetAllSchemesAsync();
+        hasExternalLogins = schemes.Any(s =>
+            s.Name is not null &&
+            s.Name != IdentityConstants.ApplicationScheme &&
+            s.Name != IdentityConstants.ExternalScheme);
     }
 }

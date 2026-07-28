@@ -1,3 +1,4 @@
+using Fincheck.Application.Abstractions;
 using Fincheck.Application.Abstractions.Repositories;
 using Fincheck.Domain.Enums;
 using Fincheck.Domain.ValueObjects;
@@ -18,22 +19,28 @@ public sealed class BlazorTenantInitializer
     private readonly IMembershipRepository _memberships;
     private readonly ITenantRepository _tenants;
     private readonly TenantContext _tenantContext;
+    private readonly IDbWorkSerializer _dbWork;
 
     public BlazorTenantInitializer(
         AuthenticationStateProvider authStateProvider,
         UserManager<ApplicationUser> userManager,
         IMembershipRepository memberships,
         ITenantRepository tenants,
-        TenantContext tenantContext)
+        TenantContext tenantContext,
+        IDbWorkSerializer dbWork)
     {
         _authStateProvider = authStateProvider;
         _userManager = userManager;
         _memberships = memberships;
         _tenants = tenants;
         _tenantContext = tenantContext;
+        _dbWork = dbWork;
     }
 
-    public async Task EnsureAsync(CancellationToken ct = default)
+    public Task EnsureAsync(CancellationToken ct = default)
+        => _dbWork.SerializeAsync(EnsureCoreAsync, ct);
+
+    private async Task EnsureCoreAsync(CancellationToken ct)
     {
         if (_tenantContext.HasTenant)
             return;
