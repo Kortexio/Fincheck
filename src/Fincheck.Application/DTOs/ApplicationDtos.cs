@@ -29,6 +29,13 @@ public sealed record MembershipDto(
     string RoleName,
     string Status);
 
+public sealed record MyEntityDto(
+    Guid TenantId,
+    string Name,
+    string RoleName,
+    string Status,
+    bool IsCurrent);
+
 public sealed record BankAccountDto(
     Guid Id,
     string Iban,

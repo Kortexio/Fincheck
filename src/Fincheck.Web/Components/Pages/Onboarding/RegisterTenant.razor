@@ -19,7 +19,7 @@
 {
     <div class="callout callout-info">
         <h5>Já tem uma entidade associada</h5>
-        <p class="mb-2">Pode atualizar os dados em qualquer momento.</p>
+        <p class="mb-2">Neste ambiente cada utilizador só pode gerir uma entidade. Pode atualizar os dados em qualquer momento.</p>
         <a class="btn btn-primary" href="/settings/company">Editar dados da entidade</a>
     </div>
 }
@@ -113,8 +113,8 @@ else
         if (!string.IsNullOrWhiteSpace(email))
             _model.OwnerEmail = email;
 
-        var existing = await Mediator.Send(new GetCurrentTenantQuery());
-        if (existing.IsSuccess)
+        var existing = await Mediator.Send(new HasBoundEntityQuery());
+        if (existing.IsSuccess && existing.Value)
             _alreadyHasTenant = true;
     }
 

@@ -307,6 +307,38 @@ public sealed partial class TenantProvisioning : ITenantProvisioning
             tenants.Count);
     }
 
+    public async Task SyncMembershipOneEntityPerUserIndexAsync(
+        bool allowMultipleEntitiesPerUser,
+        CancellationToken ct = default)
+    {
+        var provider = _db.Database.ProviderName ?? string.Empty;
+        if (!provider.Contains("Npgsql", StringComparison.OrdinalIgnoreCase))
+            return;
+
+#pragma warning disable EF1002
+        if (allowMultipleEntitiesPerUser)
+        {
+            await _db.Database.ExecuteSqlRawAsync(
+                """DROP INDEX IF EXISTS public."IX_Memberships_Email_OneActiveEntity";""",
+                ct);
+            _logger.LogInformation(
+                "Dropped IX_Memberships_Email_OneActiveEntity (Tenancy:AllowMultipleEntitiesPerUser=true).");
+        }
+        else
+        {
+            await _db.Database.ExecuteSqlRawAsync(
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS "IX_Memberships_Email_OneActiveEntity"
+                ON public."Memberships" ("Email")
+                WHERE "Status" IN (1, 2)
+                """,
+                ct);
+            _logger.LogInformation(
+                "Ensured IX_Memberships_Email_OneActiveEntity (Tenancy:AllowMultipleEntitiesPerUser=false).");
+        }
+#pragma warning restore EF1002
+    }
+
     private async Task<int> CountCompaniesInSchemaAsync(string schema, Guid tenantId, CancellationToken ct)
     {
         var connection = _db.Database.GetDbConnection();

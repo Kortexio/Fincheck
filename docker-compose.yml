@@ -101,6 +101,7 @@ services:
       Keycloak__ClientId: ${KEYCLOAK_CLIENT_ID:-fincheck-web}
       Keycloak__ClientSecret: ${KEYCLOAK_CLIENT_SECRET:-}
       Keycloak__RequireHttpsMetadata: ${KEYCLOAK_REQUIRE_HTTPS_METADATA:-true}
+      Tenancy__AllowMultipleEntitiesPerUser: ${TENANCY_ALLOW_MULTIPLE_ENTITIES_PER_USER:-true}
     volumes:
       - fincheck_data:/app/Data
       - fincheck_documents:/app/App_Data/documents

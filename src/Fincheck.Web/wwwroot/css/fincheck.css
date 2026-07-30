@@ -117,16 +117,36 @@ body {
   display: flex;
   align-items: center;
   gap: 0.65rem;
+  line-height: 1.25;
 }
 
 .app-sidebar .nav-link .nav-icon,
 .sidebar-menu .nav-link .nav-icon {
-  font-size: 1.15rem;
-  width: 1.35rem;
+  font-size: 1.1rem;
+  width: 1.5rem;
+  min-width: 1.5rem;
+  max-width: 1.5rem;
+  height: 1.5rem;
+  margin: 0;
+  padding: 0;
   opacity: 0.9;
-  margin-right: 0;
   text-align: center;
   flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  position: static;
+  top: auto;
+  background: none;
+}
+
+.app-sidebar .nav-link p,
+.sidebar-menu .nav-link p {
+  margin: 0;
+  padding: 0;
+  line-height: 1.25;
+  display: block;
 }
 
 .app-sidebar .nav-link:hover,
@@ -281,10 +301,30 @@ body {
   letter-spacing: 0.04em;
 }
 
-.app-content .small-box {
+.app-content .fc-kpi-row > [class*="col-"],
+.app-content .fc-info-row > [class*="col-"] {
+  display: flex;
+}
+
+.app-content .fc-kpi-row .small-box,
+.app-content .row > [class*="col-"] > .small-box {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 8.5rem;
+  margin-bottom: 0;
   border-radius: 0.35rem;
   box-shadow: 0 1px 3px rgba(10, 37, 64, 0.08);
   overflow: hidden;
+}
+
+.app-content .small-box > .inner {
+  position: relative;
+  z-index: 1;
+  flex: 1 1 auto;
+  padding: 0.85rem 3.25rem 0.85rem 1rem;
 }
 
 .app-content .small-box > .inner > h3 {
@@ -292,6 +332,12 @@ body {
   font-weight: 700;
   letter-spacing: -0.03em;
   font-size: 1.75rem;
+  margin-bottom: 0.35rem;
+}
+
+.app-content .small-box > .inner > p {
+  margin-bottom: 0;
+  line-height: 1.3;
 }
 
 .app-content .small-box.text-bg-primary {
@@ -302,19 +348,132 @@ body {
   background-color: var(--fc-primary) !important;
 }
 
-.app-content .small-box .icon {
-  opacity: 0.22;
+.app-content .small-box .small-box-icon {
+  position: absolute !important;
+  top: 0.65rem !important;
+  right: 0.75rem !important;
+  left: auto !important;
+  bottom: auto !important;
+  z-index: 0;
+  display: block;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  font-size: 3.25rem;
+  line-height: 1;
+  opacity: 0.18;
+  pointer-events: none;
+  color: rgba(0, 0, 0, 0.35);
 }
 
-.app-content .info-box {
+.app-content .small-box .small-box-icon .bi {
+  font-size: inherit;
+  line-height: 1;
+  vertical-align: top;
+}
+
+.app-content .small-box > .small-box-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  margin-top: auto;
+  padding: 0.5rem 0.75rem;
+  line-height: 1.2;
+  z-index: 2;
+}
+
+.app-content .small-box > .small-box-footer .bi {
+  line-height: 1;
+  font-size: 1rem;
+  margin: 0;
+  vertical-align: middle;
+}
+
+.app-content .fc-info-row .info-box {
+  width: 100%;
+  height: 100%;
+  min-height: 5rem;
+  margin-bottom: 0;
+  padding: 0.75rem;
+  gap: 0.75rem;
   box-shadow: 0 1px 2px rgba(10, 37, 64, 0.05);
   border: 1px solid var(--fc-border);
+  align-items: center;
+}
+
+.app-content .info-box-icon {
+  flex: 0 0 3.25rem;
+  width: 3.25rem !important;
+  height: 3.25rem;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.35rem;
+  font-size: 1.35rem;
+}
+
+.app-content .info-box-icon .bi {
+  line-height: 1;
+}
+
+.app-content .info-box-content {
+  padding: 0;
+  line-height: 1.35;
+  justify-content: center;
+  min-width: 0;
+}
+
+.app-content .info-box-text {
+  line-height: 1.2;
+  margin-bottom: 0.2rem;
 }
 
 .app-content .info-box-number {
   font-variant-numeric: tabular-nums;
   font-weight: 700;
   color: var(--fc-navy);
+  line-height: 1.25;
+  word-break: break-word;
+}
+
+.app-content .callout {
+  margin-bottom: 1rem;
+  padding: 0.85rem 1rem;
+}
+
+.app-content .callout h5 {
+  margin-bottom: 0.35rem;
+}
+
+.app-content .callout p {
+  margin-bottom: 0.65rem;
+}
+
+/* Ícone + texto alinhados em botões, links, dropdowns e títulos */
+.btn .bi,
+.dropdown-item .bi,
+.alert h5 .bi,
+.app-header .nav-link .bi,
+.card-header .bi,
+.page-title .bi {
+  line-height: 1;
+  vertical-align: -0.125em;
+}
+
+.btn:has(> .bi),
+.dropdown-item:has(> .bi) {
+  display: inline-flex;
+  align-items: center;
+}
+
+.dropdown-item:has(> .bi) {
+  display: flex;
+}
+
+.input-group-text .bi {
+  line-height: 1;
 }
 
 /* —— Tables —— */

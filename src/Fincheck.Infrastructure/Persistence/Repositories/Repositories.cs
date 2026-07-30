@@ -95,6 +95,15 @@ public sealed class MembershipRepository : IMembershipRepository, IChangeSync
         return rows.Select(r => Track(r)!).ToList()!;
     }
 
+    public async Task<IReadOnlyList<Membership>> ListByEmailAsync(global::Fincheck.Domain.ValueObjects.Email email, CancellationToken ct = default)
+    {
+        var value = email.Value;
+        var rows = await _db.Memberships
+            .Where(x => x.Email.ToLower() == value.ToLower())
+            .ToListAsync(ct);
+        return rows.Select(r => Track(r)!).ToList()!;
+    }
+
     public async Task AddAsync(Membership membership, CancellationToken ct = default) =>
         await _db.Memberships.AddAsync(DomainMappers.ToPersistence(membership), ct);
 

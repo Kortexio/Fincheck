@@ -30,24 +30,27 @@ public sealed class TenantResolutionMiddleware
             {
                 var externalId = new ExternalUserId(user.Id);
                 TenantId? resolved = null;
+                var userMemberships = await memberships.ListByExternalUserAsync(externalId);
 
                 if (context.Request.Headers.TryGetValue(TenantResolutionHeader.Name, out var headerValues)
                     && Guid.TryParse(headerValues.FirstOrDefault(), out var headerTenantId))
                 {
                     var requested = TenantId.From(headerTenantId);
-                    var membership = await memberships.GetByExternalUserAsync(externalId, requested);
-                    if (membership is not null && membership.Status == MembershipStatus.Active)
+                    var membership = userMemberships.FirstOrDefault(m =>
+                        m.TenantId == requested && m.Status == MembershipStatus.Active);
+                    if (membership is not null)
                         resolved = requested;
                 }
                 else if (user.DefaultTenantId is Guid defaultTenantId)
                 {
-                    resolved = TenantId.From(defaultTenantId);
+                    var preferred = TenantId.From(defaultTenantId);
+                    if (userMemberships.Any(m => m.TenantId == preferred && m.Status == MembershipStatus.Active))
+                        resolved = preferred;
                 }
-                else
-                {
-                    var active = (await memberships.ListByExternalUserAsync(externalId))
-                        .FirstOrDefault(m => m.Status == MembershipStatus.Active);
 
+                if (resolved is null)
+                {
+                    var active = userMemberships.FirstOrDefault(m => m.Status == MembershipStatus.Active);
                     if (active is not null)
                         resolved = active.TenantId;
                 }

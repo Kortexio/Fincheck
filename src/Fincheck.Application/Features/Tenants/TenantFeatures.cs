@@ -34,6 +34,8 @@ public sealed class RegisterTenantCommandHandler : IRequestHandler<RegisterTenan
     private readonly IMembershipRepository _memberships;
     private readonly ITenantProvisioning _provisioning;
     private readonly ICurrentUser _currentUser;
+    private readonly ITenancySettings _tenancy;
+    private readonly IUserTenantPreferenceStore _tenantPreference;
     private readonly IUnitOfWork _uow;
 
     public RegisterTenantCommandHandler(
@@ -43,6 +45,8 @@ public sealed class RegisterTenantCommandHandler : IRequestHandler<RegisterTenan
         IMembershipRepository memberships,
         ITenantProvisioning provisioning,
         ICurrentUser currentUser,
+        ITenancySettings tenancy,
+        IUserTenantPreferenceStore tenantPreference,
         IUnitOfWork uow)
     {
         _tenants = tenants;
@@ -51,6 +55,8 @@ public sealed class RegisterTenantCommandHandler : IRequestHandler<RegisterTenan
         _memberships = memberships;
         _provisioning = provisioning;
         _currentUser = currentUser;
+        _tenancy = tenancy;
+        _tenantPreference = tenantPreference;
         _uow = uow;
     }
 
@@ -59,6 +65,20 @@ public sealed class RegisterTenantCommandHandler : IRequestHandler<RegisterTenan
         var emailResult = Email.Create(request.OwnerEmail);
         if (emailResult.IsFailure)
             return Result.Failure<Guid>(emailResult.Error);
+
+        if (!_tenancy.AllowMultipleEntitiesPerUser)
+        {
+            if (_currentUser.IsAuthenticated)
+            {
+                var byUser = await _memberships.ListByExternalUserAsync(_currentUser.ExternalId, cancellationToken);
+                if (byUser.Any(IsBoundToEntity))
+                    return Result.Failure<Guid>(ApplicationErrors.Membership.AlreadyHasEntity);
+            }
+
+            var byEmail = await _memberships.ListByEmailAsync(emailResult.Value, cancellationToken);
+            if (byEmail.Any(IsBoundToEntity))
+                return Result.Failure<Guid>(ApplicationErrors.Membership.AlreadyHasEntity);
+        }
 
         var schemaName = _provisioning.GenerateSchemaName(request.CompanyName);
         var tenantResult = Tenant.Create(request.CompanyName, schemaName);
@@ -110,8 +130,15 @@ public sealed class RegisterTenantCommandHandler : IRequestHandler<RegisterTenan
         await _memberships.AddAsync(membership, cancellationToken);
 
         await _uow.SaveChangesAsync(cancellationToken);
+
+        if (_currentUser.IsAuthenticated)
+            await _tenantPreference.SetDefaultTenantAsync(_currentUser.ExternalId, tenant.Id, cancellationToken);
+
         return Result.Success(tenant.Id.Value);
     }
+
+    private static bool IsBoundToEntity(Membership membership) =>
+        membership.Status is MembershipStatus.Active or MembershipStatus.Invited;
 
     internal static CompanyProfileSeed ToSeed(Company company) =>
         new(
@@ -216,6 +243,191 @@ public sealed class UpdateTenantProfileCommandHandler : IRequestHandler<UpdateTe
 
 [RequirePermission(Permission.ManageSettings)]
 public sealed record GetCurrentTenantQuery : IRequest<Result<TenantDto>>;
+
+/// <summary>True when the authenticated user already belongs to an entity (Active or Invited).</summary>
+public sealed record HasBoundEntityQuery : IRequest<Result<bool>>;
+
+public sealed class HasBoundEntityQueryHandler : IRequestHandler<HasBoundEntityQuery, Result<bool>>
+{
+    private readonly IMembershipRepository _memberships;
+    private readonly ICurrentUser _currentUser;
+    private readonly ITenancySettings _tenancy;
+
+    public HasBoundEntityQueryHandler(
+        IMembershipRepository memberships,
+        ICurrentUser currentUser,
+        ITenancySettings tenancy)
+    {
+        _memberships = memberships;
+        _currentUser = currentUser;
+        _tenancy = tenancy;
+    }
+
+    public async Task<Result<bool>> Handle(HasBoundEntityQuery request, CancellationToken cancellationToken)
+    {
+        if (!_currentUser.IsAuthenticated)
+            return Result.Success(false);
+
+        // Multi-entity mode: onboarding stays open (user may create another entity).
+        if (_tenancy.AllowMultipleEntitiesPerUser)
+            return Result.Success(false);
+
+        var byUser = await _memberships.ListByExternalUserAsync(_currentUser.ExternalId, cancellationToken);
+        if (byUser.Any(m => m.Status is MembershipStatus.Active or MembershipStatus.Invited))
+            return Result.Success(true);
+
+        if (!string.IsNullOrWhiteSpace(_currentUser.Email))
+        {
+            var emailResult = Email.Create(_currentUser.Email);
+            if (emailResult.IsSuccess)
+            {
+                var byEmail = await _memberships.ListByEmailAsync(emailResult.Value, cancellationToken);
+                if (byEmail.Any(m => m.Status is MembershipStatus.Active or MembershipStatus.Invited))
+                    return Result.Success(true);
+            }
+        }
+
+        return Result.Success(false);
+    }
+}
+
+public sealed record ListMyEntitiesQuery : IRequest<Result<IReadOnlyList<MyEntityDto>>>;
+
+public sealed class ListMyEntitiesQueryHandler : IRequestHandler<ListMyEntitiesQuery, Result<IReadOnlyList<MyEntityDto>>>
+{
+    private readonly IMembershipRepository _memberships;
+    private readonly ITenantRepository _tenants;
+    private readonly ICompanyRepository _companies;
+    private readonly IRoleRepository _roles;
+    private readonly ICurrentUser _currentUser;
+    private readonly ITenantContext _tenantContext;
+
+    public ListMyEntitiesQueryHandler(
+        IMembershipRepository memberships,
+        ITenantRepository tenants,
+        ICompanyRepository companies,
+        IRoleRepository roles,
+        ICurrentUser currentUser,
+        ITenantContext tenantContext)
+    {
+        _memberships = memberships;
+        _tenants = tenants;
+        _companies = companies;
+        _roles = roles;
+        _currentUser = currentUser;
+        _tenantContext = tenantContext;
+    }
+
+    public async Task<Result<IReadOnlyList<MyEntityDto>>> Handle(
+        ListMyEntitiesQuery request,
+        CancellationToken cancellationToken)
+    {
+        if (!_currentUser.IsAuthenticated)
+            return Result.Failure<IReadOnlyList<MyEntityDto>>(ApplicationErrors.Common.Unauthorized);
+
+        var byUser = await _memberships.ListByExternalUserAsync(_currentUser.ExternalId, cancellationToken);
+        IReadOnlyList<Membership> byEmail = Array.Empty<Membership>();
+        if (!string.IsNullOrWhiteSpace(_currentUser.Email))
+        {
+            var emailResult = Email.Create(_currentUser.Email);
+            if (emailResult.IsSuccess)
+                byEmail = await _memberships.ListByEmailAsync(emailResult.Value, cancellationToken);
+        }
+
+        var memberships = byUser
+            .Concat(byEmail)
+            .Where(m => m.Status is MembershipStatus.Active or MembershipStatus.Invited)
+            .GroupBy(m => m.TenantId.Value)
+            .Select(g => g.First())
+            .ToList();
+
+        var result = new List<MyEntityDto>();
+        foreach (var membership in memberships)
+        {
+            var tenant = await _tenants.GetByIdAsync(membership.TenantId, cancellationToken);
+            if (tenant is null)
+                continue;
+
+            var company = await _companies.GetByTenantAsync(membership.TenantId, cancellationToken);
+            var role = await _roles.GetByIdAsync(membership.RoleId, membership.TenantId, cancellationToken);
+            var isCurrent = _tenantContext.HasTenant && _tenantContext.TenantId == membership.TenantId;
+
+            result.Add(new MyEntityDto(
+                membership.TenantId.Value,
+                company?.Name ?? tenant.Name,
+                role?.Name ?? "—",
+                membership.Status.ToString(),
+                isCurrent));
+        }
+
+        return Result.Success<IReadOnlyList<MyEntityDto>>(
+            result.OrderByDescending(x => x.IsCurrent).ThenBy(x => x.Name).ToList());
+    }
+}
+
+public sealed record SwitchEntityCommand(Guid TenantId) : IRequest<Result>;
+
+public sealed class SwitchEntityCommandHandler : IRequestHandler<SwitchEntityCommand, Result>
+{
+    private readonly IMembershipRepository _memberships;
+    private readonly ITenantRepository _tenants;
+    private readonly ICurrentUser _currentUser;
+    private readonly IUserTenantPreferenceStore _tenantPreference;
+
+    public SwitchEntityCommandHandler(
+        IMembershipRepository memberships,
+        ITenantRepository tenants,
+        ICurrentUser currentUser,
+        IUserTenantPreferenceStore tenantPreference)
+    {
+        _memberships = memberships;
+        _tenants = tenants;
+        _currentUser = currentUser;
+        _tenantPreference = tenantPreference;
+    }
+
+    public async Task<Result> Handle(SwitchEntityCommand request, CancellationToken cancellationToken)
+    {
+        if (!_currentUser.IsAuthenticated)
+            return Result.Failure(ApplicationErrors.Common.Unauthorized);
+
+        var tenantId = TenantId.From(request.TenantId);
+        var membership = await _memberships.GetByExternalUserAsync(
+            _currentUser.ExternalId,
+            tenantId,
+            cancellationToken);
+
+        if (membership is null || membership.Status != MembershipStatus.Active)
+        {
+            if (!string.IsNullOrWhiteSpace(_currentUser.Email))
+            {
+                var emailResult = Email.Create(_currentUser.Email);
+                if (emailResult.IsSuccess)
+                {
+                    var byEmail = await _memberships.ListByEmailAsync(emailResult.Value, cancellationToken);
+                    membership = byEmail.FirstOrDefault(m =>
+                        m.TenantId == tenantId && m.Status == MembershipStatus.Active);
+                }
+            }
+        }
+
+        if (membership is null || membership.Status != MembershipStatus.Active)
+            return Result.Failure(ApplicationErrors.Membership.NotFound);
+
+        var tenant = await _tenants.GetByIdAsync(tenantId, cancellationToken);
+        if (tenant is null)
+            return Result.Failure(ApplicationErrors.Tenant.NotFound);
+
+        var pref = await _tenantPreference.SetDefaultTenantAsync(
+            _currentUser.ExternalId,
+            tenantId,
+            cancellationToken);
+        if (pref.IsFailure)
+            return pref;
+
+        return Result.Success();
+    }
+}
 
 public sealed class GetCurrentTenantQueryHandler : IRequestHandler<GetCurrentTenantQuery, Result<TenantDto>>
 {

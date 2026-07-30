@@ -45,6 +45,8 @@ internal sealed class MembershipConfiguration : IEntityTypeConfiguration<Members
         b.Property(x => x.ExternalId).HasMaxLength(450).IsRequired();
         b.Property(x => x.Email).HasMaxLength(320).IsRequired();
         b.HasIndex(x => new { x.TenantId, x.ExternalId }).IsUnique();
+        // One-entity-per-email unique index is applied at runtime via
+        // ITenantProvisioning.SyncMembershipOneEntityPerUserIndexAsync when Tenancy:AllowMultipleEntitiesPerUser=false.
     }
 }
 

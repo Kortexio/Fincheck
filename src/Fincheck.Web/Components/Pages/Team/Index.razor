@@ -1,8 +1,10 @@
 @page "/team"
 @attribute [Authorize]
 @rendermode FincheckRenderMode.NoPrerender
+@using Fincheck.Application.Abstractions
 @using Fincheck.Application.Features.Team
 @inject IMediator Mediator
+@inject ITenancySettings Tenancy
 
 <PageTitle>Equipa</PageTitle>
 
@@ -17,6 +19,16 @@
                 <h3 class="card-title">Convidar membro</h3>
             </div>
             <div class="card-body">
+                <p class="text-muted small">
+                    @if (Tenancy.AllowMultipleEntitiesPerUser)
+                    {
+                        <text>Pode convidar pessoas que já pertençam a outras entidades.</text>
+                    }
+                    else
+                    {
+                        <text>Cada pessoa só pode pertencer a uma entidade.</text>
+                    }
+                </p>
                 <div class="mb-3">
                     <label class="form-label">Email</label>
                     <InputText class="form-control" @bind-Value="_email" />

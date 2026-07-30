@@ -1,0 +1,89 @@
+@using Fincheck.Application.Abstractions
+@using Fincheck.Application.DTOs
+@using Fincheck.Application.Features.Tenants
+@inject IMediator Mediator
+@inject ITenancySettings Tenancy
+@inject NavigationManager Navigation
+
+@if (_entities.Count > 0)
+{
+    <li class="nav-item dropdown">
+        <a class="nav-link dropdown-toggle" href="#" data-bs-toggle="dropdown" title="Entidade activa">
+            <i class="bi bi-building"></i>
+            <span class="d-none d-md-inline ms-1">@_currentName</span>
+        </a>
+        <ul class="dropdown-menu dropdown-menu-end" style="min-width: 16rem;">
+            <li><h6 class="dropdown-header">As suas entidades</h6></li>
+            @foreach (var entity in _entities)
+            {
+                <li>
+                    @if (entity.IsCurrent)
+                    {
+                        <span class="dropdown-item active">
+                            <i class="bi bi-check2 me-2"></i>@entity.Name
+                            <span class="small text-muted d-block ms-4">@entity.RoleName</span>
+                        </span>
+                    }
+                    else if (entity.Status == "Active")
+                    {
+                        <button type="button" class="dropdown-item" disabled="@_busy" @onclick="() => SwitchAsync(entity.TenantId)">
+                            @entity.Name
+                            <span class="small text-muted d-block">@entity.RoleName</span>
+                        </button>
+                    }
+                    else
+                    {
+                        <span class="dropdown-item disabled">
+                            @entity.Name
+                            <span class="small text-muted d-block">Convite pendente</span>
+                        </span>
+                    }
+                </li>
+            }
+            @if (Tenancy.AllowMultipleEntitiesPerUser)
+            {
+                <li><hr class="dropdown-divider" /></li>
+                <li>
+                    <a class="dropdown-item" href="/onboarding/tenant">
+                        <i class="bi bi-plus-lg me-2"></i>Nova entidade
+                    </a>
+                </li>
+            }
+        </ul>
+    </li>
+}
+
+@code {
+    private List<MyEntityDto> _entities = [];
+    private string _currentName = "Entidade";
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync() => await ReloadAsync();
+
+    private async Task ReloadAsync()
+    {
+        var result = await Mediator.Send(new ListMyEntitiesQuery());
+        if (result.IsFailure)
+        {
+            _entities = [];
+            return;
+        }
+
+        _entities = result.Value.ToList();
+        _currentName = _entities.FirstOrDefault(e => e.IsCurrent)?.Name
+            ?? _entities.FirstOrDefault()?.Name
+            ?? "Entidade";
+    }
+
+    private async Task SwitchAsync(Guid tenantId)
+    {
+        if (_busy)
+            return;
+
+        _busy = true;
+        var result = await Mediator.Send(new SwitchEntityCommand(tenantId));
+        if (result.IsSuccess)
+            Navigation.NavigateTo(Navigation.Uri, forceLoad: true);
+        _busy = false;
+    }
+}

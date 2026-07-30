@@ -40,6 +40,21 @@ public static class ApplicationErrors
 
         public static readonly Error RoleNotFound =
             Error.NotFound("Membership.RoleNotFound", "Role was not found.");
+
+        public static readonly Error AlreadyHasEntity =
+            Error.Conflict(
+                "Membership.AlreadyHasEntity",
+                "Cada utilizador só pode gerir uma entidade. Já tem uma entidade associada à sua conta.");
+
+        public static readonly Error InviteeAlreadyHasEntity =
+            Error.Conflict(
+                "Membership.InviteeAlreadyHasEntity",
+                "Este email já está associado a outra entidade. Cada utilizador só pode pertencer a uma entidade.");
+
+        public static readonly Error AlreadyMember =
+            Error.Conflict(
+                "Membership.AlreadyMember",
+                "Este email já faz parte desta entidade.");
     }
 
     public static class Invoice

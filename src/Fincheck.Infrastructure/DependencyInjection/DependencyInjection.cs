@@ -41,6 +41,8 @@ public static class DependencyInjection
         services.Configure<FxOptions>(configuration.GetSection(FxOptions.SectionName));
         services.Configure<PushOptions>(configuration.GetSection(PushOptions.SectionName));
         services.Configure<ContextMemoryOptions>(configuration.GetSection(ContextMemoryOptions.SectionName));
+        services.Configure<TenancyOptions>(configuration.GetSection(TenancyOptions.SectionName));
+        services.AddSingleton<ITenancySettings, OptionsTenancySettings>();
         services.AddHttpClient();
 
         var connectionString = configuration.GetConnectionString("DefaultConnection")
@@ -87,6 +89,7 @@ public static class DependencyInjection
         services.AddScoped<TenantSchemaInterceptor>();
         services.AddScoped<ITenantResolver, NullTenantResolver>();
         services.AddScoped<ICurrentUser, CurrentUserService>();
+        services.AddScoped<IUserTenantPreferenceStore, UserTenantPreferenceStore>();
         services.AddScoped<IMembershipResolver, MembershipResolver>();
         services.AddScoped<IAuthorizationService, PermissionAuthorizationService>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();

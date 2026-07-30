@@ -21,6 +21,7 @@ public sealed class InviteMemberCommandHandler : IRequestHandler<InviteMemberCom
     private readonly IRoleRepository _roles;
     private readonly ITenantContext _tenantContext;
     private readonly IEmailSender _emailSender;
+    private readonly ITenancySettings _tenancy;
     private readonly IUnitOfWork _uow;
 
     public InviteMemberCommandHandler(
@@ -28,12 +29,14 @@ public sealed class InviteMemberCommandHandler : IRequestHandler<InviteMemberCom
         IRoleRepository roles,
         ITenantContext tenantContext,
         IEmailSender emailSender,
+        ITenancySettings tenancy,
         IUnitOfWork uow)
     {
         _memberships = memberships;
         _roles = roles;
         _tenantContext = tenantContext;
         _emailSender = emailSender;
+        _tenancy = tenancy;
         _uow = uow;
     }
 
@@ -50,6 +53,29 @@ public sealed class InviteMemberCommandHandler : IRequestHandler<InviteMemberCom
         if (role is null)
             return Result.Failure<Guid>(ApplicationErrors.Membership.RoleNotFound);
 
+        var existingByEmail = await _memberships.ListByEmailAsync(emailResult.Value, cancellationToken);
+
+        if (existingByEmail.Any(m =>
+                m.TenantId == _tenantContext.TenantId
+                && m.Status is MembershipStatus.Active or MembershipStatus.Invited))
+            return Result.Failure<Guid>(ApplicationErrors.Membership.AlreadyMember);
+
+        if (!_tenancy.AllowMultipleEntitiesPerUser)
+        {
+            if (existingByEmail.Any(m =>
+                    m.Status is MembershipStatus.Active or MembershipStatus.Invited
+                    && m.TenantId != _tenantContext.TenantId))
+                return Result.Failure<Guid>(ApplicationErrors.Membership.InviteeAlreadyHasEntity);
+
+            var byExternal = await _memberships.ListByExternalUserAsync(
+                new ExternalUserId(emailResult.Value.Value),
+                cancellationToken);
+            if (byExternal.Any(m =>
+                    m.Status is MembershipStatus.Active or MembershipStatus.Invited
+                    && m.TenantId != _tenantContext.TenantId))
+                return Result.Failure<Guid>(ApplicationErrors.Membership.InviteeAlreadyHasEntity);
+        }
+
         var membership = Membership.Invite(
             _tenantContext.TenantId,
             new ExternalUserId(emailResult.Value.Value),
@@ -60,8 +86,8 @@ public sealed class InviteMemberCommandHandler : IRequestHandler<InviteMemberCom
         await _emailSender.SendAsync(
             new Abstractions.Models.EmailMessage(
                 emailResult.Value.Value,
-                "You've been invited to Fincheck",
-                $"You have been invited with role {role.Name}."),
+                "Convite Fincheck",
+                $"Foi convidado para a equipa com o perfil {role.Name}."),
             cancellationToken);
 
         await _uow.SaveChangesAsync(cancellationToken);

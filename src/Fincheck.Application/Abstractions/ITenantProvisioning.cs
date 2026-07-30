@@ -45,4 +45,10 @@ public interface ITenantProvisioning
 
     /// <summary>Adds Companies.EntityType to public + tenant schemas when missing.</summary>
     Task EnsureCompanyEntityTypeColumnAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Syncs the one-entity-per-email unique index with <c>Tenancy:AllowMultipleEntitiesPerUser</c>.
+    /// Creates the index when multi-entity is disabled; drops it when enabled.
+    /// </summary>
+    Task SyncMembershipOneEntityPerUserIndexAsync(bool allowMultipleEntitiesPerUser, CancellationToken ct = default);
 }

@@ -58,6 +58,8 @@ public sealed class DemoDataSeeder
         await provisioningEarly.EnsureBankAccountExternalAccountIdColumnAsync(ct);
         await provisioningEarly.EnsureDocumentStorageColumnsAsync(ct);
         await provisioningEarly.EnsureCompanyEntityTypeColumnAsync(ct);
+        var allowMultiple = configuration.GetValue("Tenancy:AllowMultipleEntitiesPerUser", true);
+        await provisioningEarly.SyncMembershipOneEntityPerUserIndexAsync(allowMultiple, ct);
 
         // Explicit flag only — Development no longer forces demo seed.
         var seedDemo = configuration.GetValue("Integrations:SeedDemoData", false);

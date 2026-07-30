@@ -24,7 +24,7 @@
 }
 else if (_dto is not null)
 {
-    <div class="row">
+    <div class="row fc-kpi-row">
         <div class="col-lg-3 col-6">
             <div class="small-box text-bg-primary">
                 <div class="inner">
@@ -35,7 +35,10 @@ else if (_dto is not null)
                         <p class="mb-0 small opacity-75">≈ @eur.ToString("N2") EUR</p>
                     }
                 </div>
-                <div class="icon"><i class="bi bi-wallet2"></i></div>
+                <div class="small-box-icon" aria-hidden="true"><i class="bi bi-wallet2"></i></div>
+                <a href="/banking/accounts" class="small-box-footer link-light link-underline-opacity-0">
+                    Ver contas <i class="bi bi-link-45deg" aria-hidden="true"></i>
+                </a>
             </div>
         </div>
         <div class="col-lg-3 col-6">
@@ -44,7 +47,10 @@ else if (_dto is not null)
                     <h3>@_dto.RunwayDays</h3>
                     <p>Runway (dias)</p>
                 </div>
-                <div class="icon"><i class="bi bi-hourglass-split"></i></div>
+                <div class="small-box-icon" aria-hidden="true"><i class="bi bi-hourglass-split"></i></div>
+                <a href="/cashflow" class="small-box-footer link-light link-underline-opacity-0">
+                    Ver cash flow <i class="bi bi-link-45deg" aria-hidden="true"></i>
+                </a>
             </div>
         </div>
         <div class="col-lg-3 col-6">
@@ -53,7 +59,10 @@ else if (_dto is not null)
                     <h3>@_dto.MonthlyBurn.ToString("N0")</h3>
                     <p>Burn mensal (@_dto.Currency)</p>
                 </div>
-                <div class="icon"><i class="bi bi-fire"></i></div>
+                <div class="small-box-icon" aria-hidden="true"><i class="bi bi-fire"></i></div>
+                <a href="/cashflow" class="small-box-footer link-light link-underline-opacity-0">
+                    Ver cash flow <i class="bi bi-link-45deg" aria-hidden="true"></i>
+                </a>
             </div>
         </div>
         <div class="col-lg-3 col-6">
@@ -62,7 +71,10 @@ else if (_dto is not null)
                     <h3>@_dto.NetCashFlow30Days.ToString("N0")</h3>
                     <p>Cash flow líquido (30d)</p>
                 </div>
-                <div class="icon"><i class="bi bi-arrow-left-right"></i></div>
+                <div class="small-box-icon" aria-hidden="true"><i class="bi bi-arrow-left-right"></i></div>
+                <a href="/banking/transactions" class="small-box-footer @(_dto.NetCashFlow30Days >= 0 ? "link-light" : "link-dark") link-underline-opacity-0">
+                    Ver movimentos <i class="bi bi-link-45deg" aria-hidden="true"></i>
+                </a>
             </div>
         </div>
     </div>

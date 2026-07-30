@@ -58,14 +58,18 @@ public sealed class BlazorTenantResolver : ITenantResolver
 
         var externalId = new ExternalUserId(user.Id);
         TenantId? resolved = null;
+        var memberships = await _memberships.ListByExternalUserAsync(externalId, cancellationToken);
 
         if (user.DefaultTenantId is Guid defaultTenantId)
-            resolved = TenantId.From(defaultTenantId);
-        else
         {
-            var active = (await _memberships.ListByExternalUserAsync(externalId, cancellationToken))
-                .FirstOrDefault(m => m.Status == MembershipStatus.Active);
+            var preferred = TenantId.From(defaultTenantId);
+            if (memberships.Any(m => m.TenantId == preferred && m.Status == MembershipStatus.Active))
+                resolved = preferred;
+        }
 
+        if (resolved is null)
+        {
+            var active = memberships.FirstOrDefault(m => m.Status == MembershipStatus.Active);
             if (active is not null)
                 resolved = active.TenantId;
         }

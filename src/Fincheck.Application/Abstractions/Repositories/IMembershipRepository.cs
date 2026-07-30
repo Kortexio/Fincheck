@@ -9,5 +9,6 @@ public interface IMembershipRepository
     Task<Membership?> GetByExternalUserAsync(ExternalUserId externalId, TenantId tenantId, CancellationToken ct = default);
     Task<IReadOnlyList<Membership>> ListByTenantAsync(TenantId tenantId, CancellationToken ct = default);
     Task<IReadOnlyList<Membership>> ListByExternalUserAsync(ExternalUserId externalId, CancellationToken ct = default);
+    Task<IReadOnlyList<Membership>> ListByEmailAsync(Email email, CancellationToken ct = default);
     Task AddAsync(Membership membership, CancellationToken ct = default);
 }
