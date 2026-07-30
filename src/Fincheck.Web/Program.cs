@@ -67,9 +67,27 @@ if (keycloakOptions.IsConfigured)
         options.Scope.Add("email");
 
         if (!string.IsNullOrWhiteSpace(keycloakOptions.MetadataAddress))
-            options.MetadataAddress = keycloakOptions.MetadataAddress;
+        {
+            var metadata = keycloakOptions.MetadataAddress.Trim();
+            var metadataIsHttps = metadata.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+            if (keycloakOptions.RequireHttpsMetadata && !metadataIsHttps)
+            {
+                // Evita crash OIDC: RequireHttpsMetadata=true com MetadataAddress http://...
+                // Discovery cai no Authority HTTPS.
+            }
+            else
+            {
+                options.MetadataAddress = metadata;
+            }
+        }
     });
 }
+
+var allowInsecureHttp = builder.Environment.IsDevelopment()
+    || builder.Configuration.GetValue("DisableHttpsRedirection", false);
+var cookieSecurePolicy = allowInsecureHttp
+    ? CookieSecurePolicy.SameAsRequest
+    : CookieSecurePolicy.Always;
 
 builder.Services.ConfigureApplicationCookie(options =>
 {
@@ -80,9 +98,7 @@ builder.Services.ConfigureApplicationCookie(options =>
     options.Cookie.HttpOnly = true;
     options.Cookie.IsEssential = true;
     options.Cookie.SameSite = SameSiteMode.Lax;
-    options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
-        ? CookieSecurePolicy.SameAsRequest
-        : CookieSecurePolicy.Always;
+    options.Cookie.SecurePolicy = cookieSecurePolicy;
     options.ExpireTimeSpan = TimeSpan.FromHours(12);
     options.SlidingExpiration = true;
     options.Events.OnRedirectToLogin = context =>
@@ -102,13 +118,11 @@ builder.Services.ConfigureApplicationCookie(options =>
 builder.Services.AddAuthorization();
 builder.Services.AddAntiforgery(options =>
 {
-    // Keep antiforgery cookies usable over HTTP in Development and HTTPS in Production.
+    // SameAsRequest when DisableHttpsRedirection (Docker HTTP local); Always behind real HTTPS.
     options.Cookie.HttpOnly = true;
     options.Cookie.IsEssential = true;
     options.Cookie.SameSite = SameSiteMode.Lax;
-    options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
-        ? CookieSecurePolicy.SameAsRequest
-        : CookieSecurePolicy.Always;
+    options.Cookie.SecurePolicy = cookieSecurePolicy;
 });
 builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 

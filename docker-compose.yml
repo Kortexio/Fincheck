@@ -93,12 +93,14 @@ services:
       Email__UseDemo: ${EMAIL_USE_DEMO:-true}
       Fx__UseDemo: ${FX_USE_DEMO:-true}
       Push__UseDemo: ${PUSH_USE_DEMO:-true}
+      # Servidor KC por defeito. Local offline: profile local-keycloak + KEYCLOAK_AUTHORITY=http://localhost:8180/...
+      # MetadataAddress vazio → discovery via Authority (não forçar http://keycloak interno).
       Keycloak__Enabled: ${KEYCLOAK_ENABLED:-true}
-      Keycloak__Authority: ${KEYCLOAK_AUTHORITY:-http://localhost:8180/realms/fincheck}
-      Keycloak__MetadataAddress: ${KEYCLOAK_METADATA_ADDRESS:-http://keycloak:8080/realms/fincheck/.well-known/openid-configuration}
+      Keycloak__Authority: ${KEYCLOAK_AUTHORITY:-https://keycloak.kortexio.io/realms/fincheck}
+      Keycloak__MetadataAddress: ${KEYCLOAK_METADATA_ADDRESS:-}
       Keycloak__ClientId: ${KEYCLOAK_CLIENT_ID:-fincheck-web}
       Keycloak__ClientSecret: ${KEYCLOAK_CLIENT_SECRET:-}
-      Keycloak__RequireHttpsMetadata: ${KEYCLOAK_REQUIRE_HTTPS_METADATA:-false}
+      Keycloak__RequireHttpsMetadata: ${KEYCLOAK_REQUIRE_HTTPS_METADATA:-true}
     volumes:
       - fincheck_data:/app/Data
       - fincheck_documents:/app/App_Data/documents
