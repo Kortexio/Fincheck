@@ -1,0 +1,69 @@
+# Deploy Fincheck no Docker Desktop local via self-hosted runner.
+#
+# Pré-requisitos no PC:
+#   1. Docker Desktop a correr
+#   2. ContextMemory (ou stack com Postgres) na rede partilhada
+#   3. Runner self-hosted com labels: self-hosted, Windows, docker-desktop
+#      Ver scripts/setup-github-runner.ps1 e README
+#
+name: Deploy Docker Desktop
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-docker-desktop
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: [self-hosted, Windows, docker-desktop]
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify Docker Desktop
+        run: |
+          docker version
+          docker compose version
+
+      - name: Ensure .env
+        run: |
+          if (-not (Test-Path .env)) {
+            Copy-Item .env.example .env
+            Write-Host "Criado .env a partir de .env.example"
+          }
+
+      - name: Check shared Docker network
+        run: |
+          $net = "contextmemory_default"
+          if (Test-Path .env) {
+            $line = Get-Content .env | Where-Object { $_ -match '^\s*CM_DOCKER_NETWORK=(.+)$' } | Select-Object -First 1
+            if ($line -match '^\s*CM_DOCKER_NETWORK=(.+)$') {
+              $net = $Matches[1].Trim().Trim('"').Trim("'")
+            }
+          }
+
+          $names = docker network ls --format "{{.Name}}"
+          if ($names -notcontains $net) {
+            Write-Host "Redes Docker atuais:"
+            $names | ForEach-Object { Write-Host "  - $_" }
+            throw "Rede Docker '$net' nao encontrada. Sobe o ContextMemory primeiro ou define CM_DOCKER_NETWORK no .env do workspace do runner."
+          }
+          Write-Host "Rede OK: $net"
+
+      - name: Deploy with Docker Compose
+        run: docker compose up --build -d --remove-orphans
+
+      - name: Show status
+        run: |
+          docker compose ps
+          Write-Host ""
+          Write-Host "Fincheck:  http://localhost:5300"
+          Write-Host "Keycloak:  http://localhost:8081"

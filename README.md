@@ -38,6 +38,23 @@ Se a rede do ContextMemory tiver outro nome: `CM_DOCKER_NETWORK=<nome> docker co
 
 O serviço `db-init` cria as bases `fincheck` e `keycloak` no Postgres partilhado (`postgres` no compose do ContextMemory), sem mudar ficheiros desse repositório.
 
+### Deploy automático (GitHub → Docker Desktop local)
+
+Push para `main` (ou *Run workflow* manual) faz deploy neste PC via **self-hosted runner**.
+
+1. **Docker Desktop** a correr e **ContextMemory** na rede partilhada (`contextmemory_default`, ou o nome em `CM_DOCKER_NETWORK` no `.env`).
+2. No GitHub: **Settings → Actions → Runners → New self-hosted runner → Windows** e copia o token.
+3. No PowerShell (neste repositório):
+
+```powershell
+.\scripts\setup-github-runner.ps1 -Token "COLE_O_TOKEN_AQUI" -Start
+```
+
+4. Deixa a janela do runner aberta (sessão de utilizador — necessário para o Docker Desktop).
+5. Faz push para `main` ou em **Actions → Deploy Docker Desktop → Run workflow**.
+
+O workflow está em `.github/workflows/deploy-docker-desktop.yml`. App: http://localhost:5300.
+
 ### Testes
 
 ```bash
