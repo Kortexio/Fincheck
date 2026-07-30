@@ -90,7 +90,6 @@ services:
       Mollie__WebhookSecret: ${MOLLIE_WEBHOOK_SECRET:-}
       Mollie__RedirectUrl: http://localhost:${FINCHECK_PORT:-5300}/subscription
       Mollie__WebhookUrl: http://localhost:${FINCHECK_PORT:-5300}/api/webhooks/mollie
-      Mollie__WebhookSecret: ${MOLLIE_WEBHOOK_SECRET:-}
       Email__UseDemo: ${EMAIL_USE_DEMO:-true}
       Fx__UseDemo: ${FX_USE_DEMO:-true}
       Push__UseDemo: ${PUSH_USE_DEMO:-true}
