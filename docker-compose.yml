@@ -1,18 +1,18 @@
-# Adds Fincheck + Keycloak to the SAME Docker network as ContextMemory.
-# Does NOT modify ContextMemory's compose — attach as extra containers only.
+# Adds Fincheck + Keycloak to the shared Network infra Docker network.
+# Does NOT modify C:\Network\infra — attach as extra containers only.
 #
 # Prerequisites:
-#   1. ContextMemory stack already running (creates network contextmemory_default)
+#   1. network-local exists and network-postgres is running
+#      (cd C:\Network\infra && docker compose up -d)
 #   2. Optional override: CM_DOCKER_NETWORK=<other network name>
 #
-#   cd ../ContextMemory && docker compose up -d
-#   cd ../Fincheck && docker compose up --build -d
+#   cd Fincheck && docker compose up --build -d
 #
 name: fincheck
 
 services:
   db-init:
-    image: pgvector/pgvector:pg16
+    image: postgres:16-alpine
     container_name: fincheck-db-init
     volumes:
       - ./docker/postgres/ensure-databases.sh:/ensure-databases.sh:ro
@@ -20,9 +20,9 @@ services:
     environment:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: "5432"
-      POSTGRES_ADMIN_DB: contextmemory
-      POSTGRES_ADMIN_USER: cm
-      POSTGRES_ADMIN_PASSWORD: ${CM_POSTGRES_PASSWORD:-cm_dev}
+      POSTGRES_ADMIN_DB: ${POSTGRES_ADMIN_DB:-postgres}
+      POSTGRES_ADMIN_USER: ${POSTGRES_ADMIN_USER:-network}
+      POSTGRES_ADMIN_PASSWORD: ${CM_POSTGRES_PASSWORD:-network_dev_change_me}
       FINCHECK_DB_PASSWORD: ${FINCHECK_DB_PASSWORD:-fincheck_dev}
       KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak_dev}
     networks:
@@ -34,7 +34,7 @@ services:
     container_name: fincheck-keycloak
     command: ["start-dev", "--import-realm"]
     ports:
-      - "${KEYCLOAK_PORT:-8081}:8080"
+      - "${KEYCLOAK_PORT:-8180}:8080"
     environment:
       KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
       KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
@@ -44,7 +44,7 @@ services:
       KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak_dev}
       KC_HTTP_ENABLED: "true"
       KC_HOSTNAME: localhost
-      KC_HOSTNAME_PORT: ${KEYCLOAK_PORT:-8081}
+      KC_HOSTNAME_PORT: ${KEYCLOAK_PORT:-8180}
       KC_HOSTNAME_STRICT: "false"
       KC_HOSTNAME_STRICT_HTTPS: "false"
       KC_HEALTH_ENABLED: "true"
@@ -70,16 +70,17 @@ services:
       DisableHttpsRedirection: "true"
       Database__UseSqlite: "false"
       ConnectionStrings__DefaultConnection: >-
-        Host=postgres;Port=5432;Database=fincheck;Username=fincheck;Password=${FINCHECK_DB_PASSWORD:-fincheck_dev}
+        Host=${FINCHECK_DB_HOST:-postgresql.kortexio.io};Port=${FINCHECK_DB_PORT:-5432};Database=${FINCHECK_DB_NAME:-fincheck};Username=${FINCHECK_DB_USER:-fincheck};Password=${FINCHECK_DB_PASSWORD:-fincheck_dev};SSL Mode=Prefer;Timeout=30
       Integrations__UseDemoProviders: "true"
       Integrations__SeedDemoData: "true"
       Integrations__EnsureDemoAccount: "true"
-      Ai__UseDemo: "false"
-      Ai__BaseUrl: http://ollama:11434
+      # Sem Ollama na stack network-infra: demo por defeito. Com Ollama na rede: Ai__UseDemo=false
+      Ai__UseDemo: ${AI_USE_DEMO:-true}
+      Ai__BaseUrl: ${AI_BASE_URL:-http://ollama:11434}
       Ai__Model: ${AI_MODEL:-llama3.2}
       Ai__TimeoutSeconds: "180"
       Keycloak__Enabled: "true"
-      Keycloak__Authority: http://localhost:${KEYCLOAK_PORT:-8081}/realms/fincheck
+      Keycloak__Authority: http://localhost:${KEYCLOAK_PORT:-8180}/realms/fincheck
       Keycloak__MetadataAddress: http://keycloak:8080/realms/fincheck/.well-known/openid-configuration
       Keycloak__ClientId: fincheck-web
       Keycloak__ClientSecret: ${KEYCLOAK_CLIENT_SECRET:-fincheck-dev-secret}
@@ -100,8 +101,8 @@ services:
 networks:
   cm:
     external: true
-    # Default Compose network created by ContextMemory (folder name → project name).
-    name: ${CM_DOCKER_NETWORK:-contextmemory_default}
+    # Shared Wave 1 network from C:\Network\infra (docker network create network-local).
+    name: ${CM_DOCKER_NETWORK:-network-local}
 
 volumes:
   fincheck_data:

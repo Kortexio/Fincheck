@@ -12,17 +12,17 @@ dotnet run --project src/Fincheck.Web --urls http://localhost:5188
 
 Abra `http://localhost:5188`. Em Development, o seeder aplica migrações e cria dados demo.
 
-### Docker (mesma rede do ContextMemory)
+### Docker (rede partilhada `network-local`)
 
-O Fincheck **não altera** o `docker-compose` do ContextMemory. Sobe containers extra (`fincheck`, `keycloak`) na rede Docker já criada pelo ContextMemory.
+O Fincheck **não altera** o `docker-compose` de `C:\Network\infra`. Sobe contentores extra (`fincheck`, `keycloak`) na rede `network-local` já usada por gateway, laravox, companybrain, etc.
 
 ```bash
-# 1) ContextMemory a correr (cria a rede contextmemory_default)
-cd ../ContextMemory
+# 1) Infra partilhada (Postgres em network-postgres)
+cd C:\Network\infra
 docker compose up -d
 
 # 2) Fincheck + Keycloak na mesma rede
-cd ../Fincheck
+cd c:\Network\_work\FinCheck\Fincheck
 cp .env.example .env   # opcional
 docker compose up --build -d
 ```
@@ -30,19 +30,19 @@ docker compose up --build -d
 | Serviço | URL |
 |---------|-----|
 | Fincheck | http://localhost:5300 |
-| Keycloak admin | http://localhost:8081 (`admin` / `admin`) |
+| Keycloak admin | http://localhost:8180 (`admin` / `admin`) |
 | Realm / client | `fincheck` / `fincheck-web` |
 | SSO demo | `demo@fincheck.local` / `Demo!23456` |
 
-Se a rede do ContextMemory tiver outro nome: `CM_DOCKER_NETWORK=<nome> docker compose up -d`.
+Se a rede tiver outro nome: `CM_DOCKER_NETWORK=<nome> docker compose up -d`.
 
-O serviço `db-init` cria as bases `fincheck` e `keycloak` no Postgres partilhado (`postgres` no compose do ContextMemory), sem mudar ficheiros desse repositório.
+O serviço `db-init` garante as bases `fincheck` e `keycloak` no Postgres partilhado (`postgres` / `network-postgres`), sem mudar ficheiros da infra.
 
 ### Deploy automático (GitHub → Docker Desktop local)
 
 Push para `main` (ou *Run workflow* manual) faz deploy neste PC via **self-hosted runner**.
 
-1. **Docker Desktop** a correr e **ContextMemory** na rede partilhada (`contextmemory_default`, ou o nome em `CM_DOCKER_NETWORK` no `.env`).
+1. **Docker Desktop** a correr e **network-infra** na rede `network-local` (ou o nome em `CM_DOCKER_NETWORK` no `.env`).
 2. No GitHub: **Settings → Actions → Runners → New self-hosted runner → Windows** e copia o token.
 3. No PowerShell (neste repositório):
 

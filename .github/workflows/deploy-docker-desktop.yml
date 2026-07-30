@@ -2,7 +2,7 @@
 #
 # Pré-requisitos no PC:
 #   1. Docker Desktop a correr
-#   2. ContextMemory (ou stack com Postgres) na rede partilhada
+#   2. network-infra (Postgres) na rede partilhada network-local
 #   3. Runner self-hosted com labels: self-hosted, Windows, docker-desktop
 #      Ver scripts/setup-github-runner.ps1 e README
 #
@@ -22,7 +22,7 @@ jobs:
     runs-on: [self-hosted, Windows, docker-desktop]
     defaults:
       run:
-        shell: pwsh
+        shell: powershell
 
     steps:
       - name: Checkout
@@ -42,7 +42,7 @@ jobs:
 
       - name: Check shared Docker network
         run: |
-          $net = "contextmemory_default"
+          $net = "network-local"
           if (Test-Path .env) {
             $line = Get-Content .env | Where-Object { $_ -match '^\s*CM_DOCKER_NETWORK=(.+)$' } | Select-Object -First 1
             if ($line -match '^\s*CM_DOCKER_NETWORK=(.+)$') {
@@ -54,7 +54,7 @@ jobs:
           if ($names -notcontains $net) {
             Write-Host "Redes Docker atuais:"
             $names | ForEach-Object { Write-Host "  - $_" }
-            throw "Rede Docker '$net' nao encontrada. Sobe o ContextMemory primeiro ou define CM_DOCKER_NETWORK no .env do workspace do runner."
+            throw "Rede Docker '$net' nao encontrada. Sobe C:\Network\infra (network-postgres) primeiro ou define CM_DOCKER_NETWORK no .env."
           }
           Write-Host "Rede OK: $net"
 
@@ -66,4 +66,4 @@ jobs:
           docker compose ps
           Write-Host ""
           Write-Host "Fincheck:  http://localhost:5300"
-          Write-Host "Keycloak:  http://localhost:8081"
+          Write-Host "Keycloak:  http://localhost:8180"
