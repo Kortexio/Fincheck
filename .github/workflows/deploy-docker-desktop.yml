@@ -35,9 +35,22 @@ jobs:
 
       - name: Ensure .env
         run: |
-          if (-not (Test-Path .env)) {
+          $localEnv = "C:\Network\_work\FinCheck\Fincheck\.env"
+          if (Test-Path $localEnv) {
+            Copy-Item $localEnv .env -Force
+            Write-Host "Copiado .env do workspace local"
+          } elseif (-not (Test-Path .env)) {
             Copy-Item .env.example .env
             Write-Host "Criado .env a partir de .env.example"
+          }
+
+      - name: Normalize shell scripts to LF
+        run: |
+          Get-ChildItem -Path docker -Recurse -Filter *.sh -ErrorAction SilentlyContinue | ForEach-Object {
+            $text = [IO.File]::ReadAllText($_.FullName) -replace "`r`n", "`n" -replace "`r", "`n"
+            $utf8 = New-Object System.Text.UTF8Encoding $false
+            [IO.File]::WriteAllText($_.FullName, $text, $utf8)
+            Write-Host "LF: $($_.FullName)"
           }
 
       - name: Check shared Docker network
