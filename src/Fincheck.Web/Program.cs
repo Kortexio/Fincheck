@@ -1,9 +1,11 @@
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Fincheck.Application.DependencyInjection;
 using Fincheck.Infrastructure;
 using Fincheck.Infrastructure.Identity;
+using Fincheck.Infrastructure.Options;
 using Fincheck.Infrastructure.Persistence;
 using Fincheck.Infrastructure.Seed;
 using Fincheck.Web.Components;
@@ -42,6 +44,32 @@ var authenticationBuilder = builder.Services.AddAuthentication(options =>
     });
 authenticationBuilder.AddIdentityCookies();
 authenticationBuilder.AddFincheckApiKeyAuthentication();
+
+var keycloakOptions = builder.Configuration.GetSection(KeycloakOptions.SectionName).Get<KeycloakOptions>()
+                      ?? new KeycloakOptions();
+if (keycloakOptions.IsConfigured)
+{
+    authenticationBuilder.AddOpenIdConnect("Keycloak", keycloakOptions.DisplayName, options =>
+    {
+        options.Authority = keycloakOptions.Authority;
+        options.ClientId = keycloakOptions.ClientId;
+        options.ClientSecret = keycloakOptions.ClientSecret;
+        options.ResponseType = OpenIdConnectResponseType.Code;
+        options.SaveTokens = true;
+        options.GetClaimsFromUserInfoEndpoint = true;
+        options.CallbackPath = keycloakOptions.CallbackPath;
+        options.SignedOutCallbackPath = keycloakOptions.SignedOutCallbackPath;
+        options.RequireHttpsMetadata = keycloakOptions.RequireHttpsMetadata;
+        options.MapInboundClaims = false;
+        options.TokenValidationParameters.NameClaimType = "preferred_username";
+        options.Scope.Add("openid");
+        options.Scope.Add("profile");
+        options.Scope.Add("email");
+
+        if (!string.IsNullOrWhiteSpace(keycloakOptions.MetadataAddress))
+            options.MetadataAddress = keycloakOptions.MetadataAddress;
+    });
+}
 
 builder.Services.ConfigureApplicationCookie(options =>
 {
@@ -124,7 +152,8 @@ else
 {
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
     app.UseHsts();
-    app.UseHttpsRedirection();
+    if (!app.Configuration.GetValue("DisableHttpsRedirection", false))
+        app.UseHttpsRedirection();
 }
 
 // Auth must run before antiforgery so Identity cookies are available to Blazor/components.

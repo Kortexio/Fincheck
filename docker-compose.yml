@@ -1,0 +1,107 @@
+# Adds Fincheck + Keycloak to the SAME Docker network as ContextMemory.
+# Does NOT modify ContextMemory's compose — attach as extra containers only.
+#
+# Prerequisites:
+#   1. ContextMemory stack already running (creates network contextmemory_default)
+#   2. Optional override: CM_DOCKER_NETWORK=<other network name>
+#
+#   cd ../ContextMemory && docker compose up -d
+#   cd ../Fincheck && docker compose up --build -d
+#
+name: fincheck
+
+services:
+  db-init:
+    image: pgvector/pgvector:pg16
+    container_name: fincheck-db-init
+    volumes:
+      - ./docker/postgres/ensure-databases.sh:/ensure-databases.sh:ro
+    entrypoint: ["/bin/sh", "/ensure-databases.sh"]
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_ADMIN_DB: contextmemory
+      POSTGRES_ADMIN_USER: cm
+      POSTGRES_ADMIN_PASSWORD: ${CM_POSTGRES_PASSWORD:-cm_dev}
+      FINCHECK_DB_PASSWORD: ${FINCHECK_DB_PASSWORD:-fincheck_dev}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak_dev}
+    networks:
+      - cm
+    restart: "no"
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.2
+    container_name: fincheck-keycloak
+    command: ["start-dev", "--import-realm"]
+    ports:
+      - "${KEYCLOAK_PORT:-8081}:8080"
+    environment:
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak_dev}
+      KC_HTTP_ENABLED: "true"
+      KC_HOSTNAME: localhost
+      KC_HOSTNAME_PORT: ${KEYCLOAK_PORT:-8081}
+      KC_HOSTNAME_STRICT: "false"
+      KC_HOSTNAME_STRICT_HTTPS: "false"
+      KC_HEALTH_ENABLED: "true"
+    volumes:
+      - ./docker/keycloak/fincheck-realm.json:/opt/keycloak/data/import/fincheck-realm.json:ro
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    networks:
+      - cm
+    restart: unless-stopped
+
+  fincheck:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: fincheck-web
+    ports:
+      - "${FINCHECK_PORT:-5300}:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      DisableHttpsRedirection: "true"
+      Database__UseSqlite: "false"
+      ConnectionStrings__DefaultConnection: >-
+        Host=postgres;Port=5432;Database=fincheck;Username=fincheck;Password=${FINCHECK_DB_PASSWORD:-fincheck_dev}
+      Integrations__UseDemoProviders: "true"
+      Integrations__SeedDemoData: "true"
+      Integrations__EnsureDemoAccount: "true"
+      Ai__UseDemo: "false"
+      Ai__BaseUrl: http://ollama:11434
+      Ai__Model: ${AI_MODEL:-llama3.2}
+      Ai__TimeoutSeconds: "180"
+      Keycloak__Enabled: "true"
+      Keycloak__Authority: http://localhost:${KEYCLOAK_PORT:-8081}/realms/fincheck
+      Keycloak__MetadataAddress: http://keycloak:8080/realms/fincheck/.well-known/openid-configuration
+      Keycloak__ClientId: fincheck-web
+      Keycloak__ClientSecret: ${KEYCLOAK_CLIENT_SECRET:-fincheck-dev-secret}
+      Keycloak__RequireHttpsMetadata: "false"
+      Mollie__RedirectUrl: http://localhost:${FINCHECK_PORT:-5300}/subscription
+      Mollie__WebhookUrl: http://localhost:${FINCHECK_PORT:-5300}/api/webhooks/mollie
+    volumes:
+      - fincheck_data:/app/Data
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+      keycloak:
+        condition: service_started
+    networks:
+      - cm
+    restart: unless-stopped
+
+networks:
+  cm:
+    external: true
+    # Default Compose network created by ContextMemory (folder name → project name).
+    name: ${CM_DOCKER_NETWORK:-contextmemory_default}
+
+volumes:
+  fincheck_data:

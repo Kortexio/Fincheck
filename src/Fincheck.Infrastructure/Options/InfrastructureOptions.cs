@@ -115,3 +115,35 @@ public sealed class PushOptions
     /// <summary>mailto: or https: contact for VAPID subject.</summary>
     public string Subject { get; set; } = "mailto:noreply@fincheck.local";
 }
+
+/// <summary>
+/// Optional OpenID Connect (Keycloak) external login. When Enabled and Authority is set,
+/// Identity registers the Keycloak scheme without replacing the embedded Identity store.
+/// </summary>
+public sealed class KeycloakOptions
+{
+    public const string SectionName = "Keycloak";
+
+    public bool Enabled { get; set; }
+
+    /// <summary>Public authority URL used in browser redirects (e.g. http://localhost:8081/realms/fincheck).</summary>
+    public string Authority { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Optional internal metadata URL for Docker (e.g. http://keycloak:8080/realms/fincheck/.well-known/openid-configuration).
+    /// When empty, metadata is resolved from Authority.
+    /// </summary>
+    public string? MetadataAddress { get; set; }
+
+    public string ClientId { get; set; } = "fincheck-web";
+    public string ClientSecret { get; set; } = string.Empty;
+    public string DisplayName { get; set; } = "Keycloak (SSO)";
+    public string CallbackPath { get; set; } = "/signin-oidc";
+    public string SignedOutCallbackPath { get; set; } = "/signout-callback-oidc";
+    public bool RequireHttpsMetadata { get; set; }
+
+    public bool IsConfigured =>
+        Enabled
+        && !string.IsNullOrWhiteSpace(Authority)
+        && !string.IsNullOrWhiteSpace(ClientId);
+}

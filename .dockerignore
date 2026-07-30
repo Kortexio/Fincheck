@@ -1,0 +1,14 @@
+**/.git
+**/.vs
+**/bin
+**/obj
+**/node_modules
+**/.env
+**/Data/*.db*
+**/Data/dp-keys
+**/artifacts
+**/publish
+**/*.user
+.cursor
+agent-transcripts
+**/wwwroot/lib/**/*.map

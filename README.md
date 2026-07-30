@@ -12,6 +12,32 @@ dotnet run --project src/Fincheck.Web --urls http://localhost:5188
 
 Abra `http://localhost:5188`. Em Development, o seeder aplica migrações e cria dados demo.
 
+### Docker (mesma rede do ContextMemory)
+
+O Fincheck **não altera** o `docker-compose` do ContextMemory. Sobe containers extra (`fincheck`, `keycloak`) na rede Docker já criada pelo ContextMemory.
+
+```bash
+# 1) ContextMemory a correr (cria a rede contextmemory_default)
+cd ../ContextMemory
+docker compose up -d
+
+# 2) Fincheck + Keycloak na mesma rede
+cd ../Fincheck
+cp .env.example .env   # opcional
+docker compose up --build -d
+```
+
+| Serviço | URL |
+|---------|-----|
+| Fincheck | http://localhost:5300 |
+| Keycloak admin | http://localhost:8081 (`admin` / `admin`) |
+| Realm / client | `fincheck` / `fincheck-web` |
+| SSO demo | `demo@fincheck.local` / `Demo!23456` |
+
+Se a rede do ContextMemory tiver outro nome: `CM_DOCKER_NETWORK=<nome> docker compose up -d`.
+
+O serviço `db-init` cria as bases `fincheck` e `keycloak` no Postgres partilhado (`postgres` no compose do ContextMemory), sem mudar ficheiros desse repositório.
+
 ### Testes
 
 ```bash
