@@ -4,6 +4,7 @@ using Fincheck.Application.Abstractions.Repositories;
 using Fincheck.Application.Authorization;
 using Fincheck.Application.Common;
 using Fincheck.Application.DTOs;
+using Fincheck.Application.Models;
 using Fincheck.Domain.Entities;
 using Fincheck.Domain.Enums;
 using Fincheck.Domain.ValueObjects;
@@ -68,28 +69,40 @@ public sealed class DetectSeasonalityCommandHandler : IRequestHandler<DetectSeas
 }
 
 [RequirePermission(Permission.ViewInsights)]
-public sealed record AskFinancialChatQuery(string Question) : IRequest<Result<string>>;
+public sealed record AskFinancialChatQuery(string Question, string? SessionId = null)
+    : IRequest<Result<FinancialChatReply>>;
 
-public sealed class AskFinancialChatQueryHandler : IRequestHandler<AskFinancialChatQuery, Result<string>>
+public sealed class AskFinancialChatQueryHandler : IRequestHandler<AskFinancialChatQuery, Result<FinancialChatReply>>
 {
     private readonly IFinancialChat _chat;
     private readonly ITenantContext _tenantContext;
+    private readonly IPlanGate _planGate;
 
-    public AskFinancialChatQueryHandler(IFinancialChat chat, ITenantContext tenantContext)
+    public AskFinancialChatQueryHandler(IFinancialChat chat, ITenantContext tenantContext, IPlanGate planGate)
     {
         _chat = chat;
         _tenantContext = tenantContext;
+        _planGate = planGate;
     }
 
-    public async Task<Result<string>> Handle(AskFinancialChatQuery request, CancellationToken cancellationToken)
+    public async Task<Result<FinancialChatReply>> Handle(AskFinancialChatQuery request, CancellationToken cancellationToken)
     {
         if (!_tenantContext.HasTenant)
-            return Result.Failure<string>(ApplicationErrors.Common.TenantRequired);
+            return Result.Failure<FinancialChatReply>(ApplicationErrors.Common.TenantRequired);
+
+        var gate = await _planGate.EnsureActiveAsync(cancellationToken);
+        if (gate.IsFailure)
+            return Result.Failure<FinancialChatReply>(gate.Error);
 
         if (string.IsNullOrWhiteSpace(request.Question))
-            return Result.Failure<string>(Error.Validation("Chat.QuestionRequired", "A question is required."));
+            return Result.Failure<FinancialChatReply>(Error.Validation("Chat.QuestionRequired", "A question is required."));
 
-        var answer = await _chat.AskAsync(_tenantContext.TenantId, request.Question.Trim(), cancellationToken);
-        return Result.Success(answer);
+        var reply = await _chat.AskAsync(
+            _tenantContext.TenantId,
+            request.Question.Trim(),
+            request.SessionId,
+            userId: null,
+            cancellationToken);
+        return Result.Success(reply);
     }
 }

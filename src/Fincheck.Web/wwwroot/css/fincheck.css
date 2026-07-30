@@ -1,5 +1,5 @@
-/* Fincheck PME — brand overrides for AdminLTE 4
-   Professional finance palette: deep teal / navy (not purple, not cream/terracotta)
+/* Fincheck — brand overrides for AdminLTE 4
+   Atlantic + tool palette: deep teal / navy
 */
 
 :root {
@@ -27,30 +27,85 @@
   --fc-danger: #b42318;
   --fc-info: #1a6f9a;
 
+  /* Type */
+  --fc-font: "Source Sans 3", system-ui, sans-serif;
+  --fc-font-display: "Source Sans 3", system-ui, sans-serif;
+
   /* Bootstrap / AdminLTE bridge */
   --bs-primary: var(--fc-primary);
   --bs-primary-rgb: var(--fc-primary-rgb);
   --bs-link-color: var(--fc-primary);
   --bs-link-hover-color: var(--fc-primary-hover);
+  --bs-body-font-family: var(--fc-font);
+  --bs-body-color: var(--fc-navy);
+  --bs-body-bg: var(--fc-bg);
 }
 
 body {
+  font-family: var(--fc-font);
   background-color: var(--fc-bg);
   color: var(--fc-navy);
 }
 
-/* Brand mark */
+/* —— Brand mark —— */
 .fc-brand {
+  font-family: var(--fc-font-display);
   font-weight: 700;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.03em;
   color: var(--fc-navy);
 }
 
-.fc-brand .fc-brand-accent {
-  color: var(--fc-primary);
+.fc-brand-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  text-decoration: none;
+  color: inherit;
 }
 
-/* Sidebar — navy finance look */
+.fc-brand-mark:hover {
+  color: inherit;
+}
+
+.fc-brand-mark__icon {
+  flex-shrink: 0;
+  width: 1.65rem;
+  height: 1.65rem;
+  display: block;
+}
+
+.fc-brand-mark__word {
+  font-family: var(--fc-font-display);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+
+.fc-brand-mark--hero .fc-brand-mark__icon {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+
+.fc-brand-mark--hero .fc-brand-mark__word {
+  font-size: 2rem;
+  color: #fff;
+}
+
+.fc-brand-mark--light .fc-brand-mark__word {
+  color: #fff;
+}
+
+.fc-brand-mark--nav .fc-brand-mark__icon {
+  width: 1.35rem;
+  height: 1.35rem;
+}
+
+.fc-brand-mark--nav .fc-brand-mark__word {
+  color: var(--fc-navy);
+  font-size: 1.05rem;
+}
+
+/* —— Sidebar —— */
 .app-sidebar,
 .sidebar-wrapper {
   background-color: var(--fc-navy) !important;
@@ -59,6 +114,19 @@ body {
 .app-sidebar .nav-link,
 .sidebar-menu .nav-link {
   color: rgba(255, 255, 255, 0.78);
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.app-sidebar .nav-link .nav-icon,
+.sidebar-menu .nav-link .nav-icon {
+  font-size: 1.15rem;
+  width: 1.35rem;
+  opacity: 0.9;
+  margin-right: 0;
+  text-align: center;
+  flex-shrink: 0;
 }
 
 .app-sidebar .nav-link:hover,
@@ -69,20 +137,82 @@ body {
   background-color: rgba(13, 115, 119, 0.35);
 }
 
+.app-sidebar .nav-link.active .nav-icon,
+.sidebar-menu .nav-link.active .nav-icon {
+  color: #7fd4d6;
+  opacity: 1;
+}
+
+.app-sidebar .nav-header {
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 0.7rem;
+  letter-spacing: 0.06em;
+}
+
 .app-sidebar .sidebar-brand,
 .app-sidebar .brand-link {
   color: #fff !important;
   border-bottom-color: rgba(255, 255, 255, 0.08);
 }
 
-/* Header / navbar */
+.app-sidebar .brand-link {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  text-decoration: none;
+}
+
+.app-sidebar .brand-link .logo-xs {
+  width: 1.75rem;
+  height: 1.75rem;
+  display: block;
+}
+
+.app-sidebar .brand-link .brand-text {
+  font-family: var(--fc-font-display);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  font-size: 1.15rem;
+}
+
+/* Sidebar mini — icon rail */
+.sidebar-mini.sidebar-collapse .app-sidebar .sidebar-menu .nav-link {
+  justify-content: center;
+  gap: 0;
+}
+
+.sidebar-mini.sidebar-collapse .app-sidebar .sidebar-menu .nav-link .nav-icon {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.sidebar-mini.sidebar-collapse .app-sidebar .sidebar-brand .brand-link {
+  justify-content: center;
+}
+
+.sidebar-mini.sidebar-collapse:not(.sidebar-without-hover) .app-sidebar:hover .sidebar-menu .nav-link {
+  justify-content: flex-start;
+  gap: 0.65rem;
+}
+
+.sidebar-mini.sidebar-collapse:not(.sidebar-without-hover) .app-sidebar:hover .sidebar-brand .brand-link {
+  justify-content: flex-start;
+}
+
+/* —— Header —— */
 .app-header,
 .main-header {
   background-color: var(--fc-surface);
   border-bottom: 1px solid var(--fc-border);
 }
 
-/* Primary actions */
+.app-footer {
+  border-top: 1px solid var(--fc-border);
+  color: var(--fc-muted);
+  font-size: 0.875rem;
+}
+
+/* —— Primary actions —— */
 .btn-primary {
   --bs-btn-bg: var(--fc-primary);
   --bs-btn-border-color: var(--fc-primary);
@@ -101,7 +231,7 @@ body {
   --bs-btn-active-border-color: var(--fc-primary-hover);
 }
 
-/* Cards / content panels */
+/* —— Cards —— */
 .app-content .card,
 .content-wrapper .card {
   border-color: var(--fc-border);
@@ -115,7 +245,28 @@ body {
   font-weight: 600;
 }
 
-/* KPI / metric emphasis */
+/* —— Dashboard hierarchy —— */
+.fc-page-title {
+  font-family: var(--fc-font-display);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--fc-navy);
+  margin-bottom: 1rem;
+}
+
+.fc-entity-card {
+  border: 1px solid var(--fc-border);
+  border-left: 3px solid var(--fc-primary);
+  background: var(--fc-surface);
+}
+
+.fc-entity-card h2 {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--fc-navy);
+}
+
+/* —— KPI / metrics —— */
 .fc-metric-value {
   font-variant-numeric: tabular-nums;
   font-weight: 700;
@@ -130,7 +281,43 @@ body {
   letter-spacing: 0.04em;
 }
 
-/* Tables */
+.app-content .small-box {
+  border-radius: 0.35rem;
+  box-shadow: 0 1px 3px rgba(10, 37, 64, 0.08);
+  overflow: hidden;
+}
+
+.app-content .small-box > .inner > h3 {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  font-size: 1.75rem;
+}
+
+.app-content .small-box.text-bg-primary {
+  background-color: var(--fc-navy) !important;
+}
+
+.app-content .small-box.text-bg-success {
+  background-color: var(--fc-primary) !important;
+}
+
+.app-content .small-box .icon {
+  opacity: 0.22;
+}
+
+.app-content .info-box {
+  box-shadow: 0 1px 2px rgba(10, 37, 64, 0.05);
+  border: 1px solid var(--fc-border);
+}
+
+.app-content .info-box-number {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: var(--fc-navy);
+}
+
+/* —— Tables —— */
 .table thead th {
   color: var(--fc-muted);
   font-size: 0.8rem;
@@ -139,13 +326,84 @@ body {
   border-bottom-color: var(--fc-border);
 }
 
-/* Focus ring — teal */
+/* —— Focus —— */
 :focus-visible {
   outline: 2px solid var(--fc-primary);
   outline-offset: 2px;
 }
 
-/* Guest / login shell */
+.btn:focus,
+.btn:active:focus,
+.form-control:focus,
+.form-check-input:focus {
+  box-shadow: 0 0 0 0.2rem rgba(var(--fc-primary-rgb), 0.25);
+}
+
+/* —— Auth / login shell —— */
+.fc-auth-shell {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  background:
+    radial-gradient(ellipse 80% 60% at 20% 20%, rgba(13, 115, 119, 0.35), transparent 55%),
+    radial-gradient(ellipse 70% 50% at 85% 75%, rgba(27, 74, 110, 0.4), transparent 50%),
+    linear-gradient(155deg, var(--fc-navy) 0%, var(--fc-navy-mid) 45%, var(--fc-primary) 100%);
+  position: relative;
+  overflow: hidden;
+}
+
+.fc-auth-shell::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    repeating-linear-gradient(
+      -18deg,
+      transparent,
+      transparent 11px,
+      rgba(255, 255, 255, 0.02) 11px,
+      rgba(255, 255, 255, 0.02) 12px
+    );
+  pointer-events: none;
+}
+
+.fc-auth-shell .login-box,
+.fc-auth-panel {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 420px;
+}
+
+.fc-auth-hero {
+  text-align: center;
+  margin-bottom: 1.5rem;
+}
+
+.fc-auth-hero__tagline {
+  margin: 0.65rem 0 0;
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 0.95rem;
+}
+
+.fc-login-card {
+  border: none;
+  border-radius: 0.5rem;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.22);
+  overflow: hidden;
+}
+
+.fc-login-card .login-card-body {
+  padding: 1.75rem;
+}
+
+.fc-login-card .login-box-msg {
+  color: var(--fc-muted);
+  margin-bottom: 1.25rem;
+}
+
 .login-page {
   min-height: 100vh;
   display: flex;
@@ -195,4 +453,140 @@ body {
   margin: 0;
   font-size: 0.9rem;
   opacity: 0.9;
+}
+
+/* —— Chat —— */
+.fc-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.fc-chat__panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 420px;
+  max-height: min(62vh, 560px);
+  border: 1px solid var(--fc-border);
+  border-radius: 0.5rem;
+  background: var(--fc-surface);
+  overflow: hidden;
+}
+
+.fc-chat__messages {
+  flex: 1;
+  overflow: auto;
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  background:
+    linear-gradient(180deg, var(--fc-primary-subtle) 0%, transparent 120px),
+    var(--fc-bg);
+}
+
+.fc-chat__bubble {
+  max-width: min(78%, 36rem);
+  padding: 0.75rem 1rem;
+  border-radius: 0.85rem;
+  font-size: 0.95rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.fc-chat__bubble--user {
+  align-self: flex-end;
+  background: var(--fc-navy);
+  color: #fff;
+  border-bottom-right-radius: 0.25rem;
+}
+
+.fc-chat__bubble--assistant {
+  align-self: flex-start;
+  background: var(--fc-surface);
+  color: var(--fc-navy);
+  border: 1px solid var(--fc-border);
+  border-bottom-left-radius: 0.25rem;
+}
+
+.fc-chat__meta {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.7;
+  margin-bottom: 0.35rem;
+}
+
+.fc-chat__composer {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.85rem 1rem;
+  border-top: 1px solid var(--fc-border);
+  background: var(--fc-surface);
+}
+
+.fc-chat__composer .form-control {
+  border-radius: 1.5rem;
+  padding-left: 1rem;
+  padding-right: 1rem;
+}
+
+.fc-chat__composer .btn {
+  border-radius: 1.5rem;
+  padding-left: 1.15rem;
+  padding-right: 1.15rem;
+}
+
+.fc-chat__intro {
+  color: var(--fc-muted);
+  font-size: 0.95rem;
+  margin-bottom: 0;
+}
+
+/* —— Flow chart (dashboard) —— */
+.fc-flow-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.fc-flow-row {
+  display: grid;
+  grid-template-columns: 5.5rem 1fr 7rem;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.fc-flow-label {
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--fc-muted);
+}
+
+.fc-flow-track {
+  height: 0.85rem;
+  background: var(--fc-primary-subtle);
+  border-radius: 0.25rem;
+  overflow: hidden;
+}
+
+.fc-flow-bar {
+  height: 100%;
+  border-radius: 0.25rem;
+  min-width: 2px;
+}
+
+.fc-flow-bar--in {
+  background: var(--fc-primary);
+}
+
+.fc-flow-bar--out {
+  background: var(--fc-navy);
+}
+
+.fc-flow-value {
+  text-align: right;
+  font-size: 0.95rem;
 }

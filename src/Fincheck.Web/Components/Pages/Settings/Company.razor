@@ -3,12 +3,13 @@
 @rendermode FincheckRenderMode.NoPrerender
 @using System.ComponentModel.DataAnnotations
 @using Fincheck.Application.Features.Tenants
+@using Fincheck.Domain.Enums
 @inject IMediator Mediator
 @inject NavigationManager Navigation
 
-<PageTitle>Empresa</PageTitle>
+<PageTitle>Entidade</PageTitle>
 
-<h3 class="mb-3">Dados da empresa (PME)</h3>
+<h3 class="mb-3 fc-page-title">Dados da entidade</h3>
 
 <ResultAlert ErrorMessage="@_error" SuccessMessage="@_success" />
 
@@ -19,16 +20,16 @@
 else if (!_hasTenant)
 {
     <div class="callout callout-warning">
-        <h5>Empresa ainda não criada</h5>
-        <p class="mb-2">Complete o onboarding para registar a sua PME.</p>
-        <a class="btn btn-primary" href="/onboarding/tenant">Criar empresa</a>
+        <h5>Entidade ainda não criada</h5>
+        <p class="mb-2">Complete o onboarding para registar a sua entidade (empresa ou particular).</p>
+        <a class="btn btn-primary" href="/onboarding/tenant">Criar entidade</a>
     </div>
 }
 else
 {
     <div class="card" style="max-width: 720px;">
         <div class="card-header">
-            <h3 class="card-title">Perfil da PME</h3>
+            <h3 class="card-title">Perfil da entidade</h3>
         </div>
         <div class="card-body">
             <EditForm Model="_model" OnValidSubmit="SaveAsync">
@@ -36,15 +37,25 @@ else
                 <ValidationSummary class="text-danger" />
 
                 <div class="row g-3">
+                    <div class="col-12">
+                        <label class="form-label">Tipo *</label>
+                        <InputSelect class="form-select" @bind-Value="_model.EntityType">
+                            <option value="@EntityType.Company">Empresa</option>
+                            <option value="@EntityType.Individual">Pessoa física</option>
+                        </InputSelect>
+                    </div>
                     <div class="col-md-6">
-                        <label class="form-label">Nome comercial *</label>
+                        <label class="form-label">@(_model.EntityType == EntityType.Individual ? "Nome completo *" : "Nome comercial *")</label>
                         <InputText class="form-control" @bind-Value="_model.CompanyName" />
                         <ValidationMessage For="() => _model.CompanyName" />
                     </div>
-                    <div class="col-md-6">
-                        <label class="form-label">Razão social</label>
-                        <InputText class="form-control" @bind-Value="_model.LegalName" />
-                    </div>
+                    @if (_model.EntityType == EntityType.Company)
+                    {
+                        <div class="col-md-6">
+                            <label class="form-label">Nome legal</label>
+                            <InputText class="form-control" @bind-Value="_model.LegalName" />
+                        </div>
+                    }
                     <div class="col-md-4">
                         <label class="form-label">NIF</label>
                         <InputText class="form-control" @bind-Value="_model.Nif" maxlength="9" />
@@ -103,6 +114,7 @@ else
         {
             _hasTenant = true;
             var t = result.Value;
+            _model.EntityType = t.EntityType;
             _model.CompanyName = t.Name;
             _model.LegalName = t.LegalName ?? string.Empty;
             _model.Nif = t.Nif ?? string.Empty;
@@ -129,19 +141,20 @@ else
 
         var result = await Mediator.Send(new UpdateTenantProfileCommand(
             _model.CompanyName,
-            NullIfEmpty(_model.LegalName),
+            _model.EntityType == EntityType.Individual ? null : NullIfEmpty(_model.LegalName),
             NullIfEmpty(_model.Nif),
             NullIfEmpty(_model.AddressLine),
             NullIfEmpty(_model.City),
             NullIfEmpty(_model.PostalCode),
             NullIfEmpty(_model.Country) ?? "PT",
             NullIfEmpty(_model.Phone),
-            NullIfEmpty(_model.ContactEmail)));
+            NullIfEmpty(_model.ContactEmail),
+            _model.EntityType));
 
         if (result.IsFailure)
             _error = result.Error.ToString();
         else
-            _success = "Dados da empresa atualizados.";
+            _success = "Dados da entidade atualizados.";
 
         _busy = false;
     }
@@ -151,7 +164,9 @@ else
 
     private sealed class Model
     {
-        [Required(ErrorMessage = "Indique o nome comercial.")]
+        public EntityType EntityType { get; set; } = EntityType.Company;
+
+        [Required(ErrorMessage = "Indique o nome.")]
         [StringLength(200)]
         public string CompanyName { get; set; } = string.Empty;
 

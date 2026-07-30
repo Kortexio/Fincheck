@@ -10,13 +10,14 @@
                 <div class="container-fluid">
                     <ul class="navbar-nav">
                         <li class="nav-item">
-                            <a class="nav-link" data-lte-toggle="sidebar" href="#" role="button">
+                            <a class="nav-link" data-lte-toggle="sidebar" href="#" role="button" title="Menu" aria-label="Alternar menu">
                                 <i class="bi bi-list"></i>
                             </a>
                         </li>
                         <li class="nav-item d-none d-md-block">
-                            <a href="/" class="nav-link fw-semibold fc-brand">
-                                Fincheck <span class="fc-brand-accent">PME</span>
+                            <a href="/" class="nav-link fc-brand-mark fc-brand-mark--nav">
+                                <img class="fc-brand-mark__icon" src="/img/fincheck-mark.svg" alt="" width="22" height="22" />
+                                <span class="fc-brand-mark__word">Fincheck</span>
                             </a>
                         </li>
                     </ul>
@@ -53,7 +54,8 @@
             <aside class="app-sidebar bg-dark shadow" data-bs-theme="dark">
                 <div class="sidebar-brand">
                     <a href="/" class="brand-link">
-                        <span class="brand-text fw-light">Fincheck PME</span>
+                        <img class="logo-xs" src="/img/fincheck-mark.svg" alt="Fincheck" width="28" height="28" />
+                        <span class="brand-text">Fincheck</span>
                     </a>
                 </div>
                 <div class="sidebar-wrapper">
@@ -70,18 +72,20 @@
             </main>
 
             <footer class="app-footer">
-                <strong>Fincheck PME</strong>
-                <div class="float-end d-none d-sm-inline">Gestão financeira para PMEs</div>
+                <strong>Fincheck</strong>
+                <div class="float-end d-none d-sm-inline">Ferramenta financeira para PME e particulares</div>
             </footer>
         </div>
     </Authorized>
     <NotAuthorized>
-        <div class="login-page bg-body-secondary">
-            <div class="login-box">
-                <div class="login-logo mb-3">
-                    <a href="/" class="fc-brand text-decoration-none">
-                        Fincheck <span class="fc-brand-accent">PME</span>
+        <div class="fc-auth-shell">
+            <div class="fc-auth-panel">
+                <div class="fc-auth-hero">
+                    <a href="/" class="fc-brand-mark fc-brand-mark--hero">
+                        <img class="fc-brand-mark__icon" src="/img/fincheck-mark.svg" alt="" width="44" height="44" />
+                        <span class="fc-brand-mark__word">Fincheck</span>
                     </a>
+                    <p class="fc-auth-hero__tagline">Ferramenta financeira para PME e particulares</p>
                 </div>
                 @Body
             </div>

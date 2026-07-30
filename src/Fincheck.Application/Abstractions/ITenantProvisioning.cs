@@ -12,7 +12,8 @@ public sealed record CompanyProfileSeed(
     string? Country = null,
     string? Phone = null,
     string? ContactEmail = null,
-    Guid? Id = null);
+    Guid? Id = null,
+    int EntityType = 0);
 
 public interface ITenantProvisioning
 {
@@ -41,4 +42,7 @@ public interface ITenantProvisioning
 
     /// <summary>Adds Documents storage columns (StoragePath/ContentHash) when missing.</summary>
     Task EnsureDocumentStorageColumnsAsync(CancellationToken ct = default);
+
+    /// <summary>Adds Companies.EntityType to public + tenant schemas when missing.</summary>
+    Task EnsureCompanyEntityTypeColumnAsync(CancellationToken ct = default);
 }

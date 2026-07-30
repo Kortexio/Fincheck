@@ -3,7 +3,7 @@
 @inject NavigationManager Navigation
 @inject AuthenticationStateProvider AuthState
 
-<PageTitle>Fincheck PME</PageTitle>
+<PageTitle>Fincheck</PageTitle>
 
 @if (_checking)
 {
@@ -15,11 +15,10 @@ else if (_isAuthenticated)
 }
 else
 {
-    <div class="card">
+    <div class="card fc-login-card">
         <div class="card-body login-card-body">
-            <h1 class="h3 mb-3 fc-brand">Fincheck <span class="fc-brand-accent">PME</span></h1>
-            <p class="login-box-msg text-muted">
-                Gestão financeira inteligente para PMEs — cash flow, faturas e insights com IA.
+            <p class="login-box-msg text-muted mb-4">
+                Cash flow, faturas e insights com IA — para PME e particulares.
             </p>
             <div class="d-grid gap-2">
                 <a class="btn btn-primary btn-lg" href="/Account/Login">Entrar</a>

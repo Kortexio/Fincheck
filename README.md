@@ -21,22 +21,26 @@ O Fincheck **não altera** o `docker-compose` de `C:\Network\infra`. Sobe conten
 cd C:\Network\infra
 docker compose up -d
 
-# 2) Fincheck + Keycloak na mesma rede
+# 2) Fincheck na mesma rede (Keycloak no servidor por defeito via .env)
 cd c:\Network\_work\FinCheck\Fincheck
-cp .env.example .env   # opcional
+cp .env.example .env   # preencher secrets
 docker compose up --build -d
+
+# Keycloak local opcional (offline):
+# docker compose --profile local-keycloak up -d
 ```
 
 | Serviço | URL |
 |---------|-----|
 | Fincheck | http://localhost:5300 |
-| Keycloak admin | http://localhost:8180 (`admin` / `admin`) |
-| Realm / client | `fincheck` / `fincheck-web` |
-| SSO demo | `demo@fincheck.local` / `Demo!23456` |
+| Keycloak (servidor) | https://keycloak.kortexio.io — realm `fincheck`, client `fincheck-web` |
+| Keycloak local (profile) | http://localhost:8180 (`admin` / `admin`) |
+
+**Backup:** Postgres remoto + volume Docker `fincheck_documents` (`App_Data/documents`) e `fincheck_data` (DP keys).
 
 Se a rede tiver outro nome: `CM_DOCKER_NETWORK=<nome> docker compose up -d`.
 
-O serviço `db-init` garante as bases `fincheck` e `keycloak` no Postgres partilhado (`postgres` / `network-postgres`), sem mudar ficheiros da infra.
+O serviço `db-init` garante as bases `fincheck` e `keycloak` no Postgres partilhado quando usa o profile local-keycloak.
 
 ### Deploy automático (GitHub → Docker Desktop local)
 
@@ -68,9 +72,16 @@ dotnet test
 | Email | `demo@fincheck.local` |
 | Password | `Demo!23456` |
 
-## User Secrets (chaves)
+## Secrets (não no git)
 
-Configure secrets no projeto Web (`dotnet user-secrets set ... --project src/Fincheck.Web`):
+| Ambiente | Onde |
+|----------|------|
+| **Docker / deploy** | Ficheiro `.env` na raiz (gitignored). O workflow self-hosted copia `C:\Network\_work\FinCheck\Fincheck\.env`. Template: `.env.example`. |
+| **`dotnet run` local** | `dotnet user-secrets` no projecto Web |
+
+`appsettings.json` não deve conter passwords nem ApiKeys.
+
+Configure user-secrets (`dotnet user-secrets set ... --project src/Fincheck.Web`):
 
 | Chave | Descrição |
 |-------|-----------|
@@ -84,6 +95,7 @@ Configure secrets no projeto Web (`dotnet user-secrets set ... --project src/Fin
 | `Email:DedicatedInboxDomain` | Domínio da caixa dedicada (`invoices+{schema}@dominio`) |
 | `Mollie:ApiKey` | API key Mollie |
 | `Mollie:WebhookUrl` | URL do webhook Mollie |
+| `Mollie:WebhookSecret` | Segredo opcional partilhado; se definido, o webhook exige o header `X-Mollie-Signature` (ou query `signature`) igual a este valor. A Mollie não assina webhooks nativamente — isto é uma proteção simples anti-spoofing, não HMAC. |
 | `Mollie:UseDemo` | `false` para pagamentos reais |
 | `Email:Provider` | `imap` / `gmail` / `outlook` / `demo` |
 | `Email:Username` | Utilizador IMAP/SMTP |
@@ -96,6 +108,25 @@ Configure secrets no projeto Web (`dotnet user-secrets set ... --project src/Fin
 | `Ai:TimeoutSeconds` | Timeout HTTP para a IA |
 
 Providers externos ficam em modo demo por defeito (`Integrations:UseDemoProviders=true`). A IA é controlada à parte por `Ai:UseDemo`.
+
+### ContextMemory
+
+O chat financeiro e a memória de insights usam o gateway ContextMemory (padrão CompanyBrain):
+
+```json
+"ContextMemory": {
+  "BaseUrl": "https://context.kortexio.io",
+  "AppId": "fincheck",
+  "ApiKey": "cm_live_…",
+  "NumCtx": 32768
+}
+```
+
+- Com `ApiKey` preenchida: chat via `POST /api/chat` + query à wiki do tenant; cada conversa tem `sessionId` em `localStorage`.
+- Insights gravados na BD são também upsert à wiki (`sourceId=tenant-{tenantId}`).
+- Sem `ApiKey`: chat continua em demo/Ollama (`Ai:*`).
+
+Docker: `CONTEXT_MEMORY_BASE_URL`, `CONTEXT_MEMORY_APP_ID`, `CONTEXT_MEMORY_API_KEY`.
 
 ### Enable Banking (sandbox)
 
@@ -132,4 +163,6 @@ Isolamento primário por `TenantId`. Em PostgreSQL, o provisioning cria um schem
 
 ## Módulos na UI
 
-Dashboard · Contas bancárias · Transações · Cash flow · Categorias · Faturas/revisão · Contas a pagar · Insights IA · Alertas · Relatórios · Equipa · Subscrição · Documentos · Definições (RGPD) · Admin tenants
+Dashboard · Contas bancárias · Transações · Cash flow · Categorias · Faturas/revisão · Contas a pagar · Insights IA · Alertas · Relatórios · Equipa · Plano e pagamento · Documentos · Definições (RGPD) · Admin tenants
+
+**Nota sobre faturação:** o Fincheck cobra por **pagamento único** via Mollie (sem subscrição recorrente automática nem cobrança silenciosa). Quando o período pago termina e o tenant é suspenso, ações premium (sync bancário, chat financeiro IA) ficam bloqueadas até novo pagamento (ver `IPlanGate`).

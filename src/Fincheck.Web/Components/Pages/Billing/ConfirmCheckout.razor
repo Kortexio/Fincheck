@@ -6,9 +6,15 @@
 @inject IMediator Mediator
 @inject NavigationManager Navigation
 
-<PageTitle>Confirmar checkout</PageTitle>
+<PageTitle>Confirmar pagamento</PageTitle>
 
-<h3 class="mb-3">Confirmar subscrição (demo)</h3>
+<h3 class="mb-3">Confirmar pagamento do plano (demo)</h3>
+
+<div class="callout callout-warning">
+    <p class="mb-0">
+        Este é um pagamento único de demonstração — não cria uma subscrição recorrente.
+    </p>
+</div>
 
 <ResultAlert ErrorMessage="@_error" SuccessMessage="@_success" />
 
@@ -19,17 +25,17 @@
 else if (_confirmed)
 {
     <div class="callout callout-success">
-        Plano <strong>@_plan</strong> ativado. <a href="/subscription">Voltar à subscrição</a>
+        Plano <strong>@_plan</strong> ativado. <a href="/subscription">Voltar a plano e pagamento</a>
     </div>
 }
 else
 {
     <div class="card">
         <div class="card-body">
-            <p>Sessão: <code>@_session</code></p>
+            <p>Referência de pagamento: <code>@_session</code></p>
             <p>Plano selecionado: <strong>@_plan</strong></p>
             <button class="btn btn-primary" @onclick="ConfirmAsync" disabled="@_busy">
-                Confirmar e ativar
+                Confirmar pagamento
             </button>
             <a class="btn btn-outline-secondary ms-2" href="/subscription">Cancelar</a>
         </div>
@@ -72,7 +78,7 @@ else
         else
         {
             _confirmed = true;
-            _success = $"Plano {_plan} confirmado.";
+            _success = $"Pagamento do plano {_plan} confirmado.";
         }
         _busy = false;
     }

@@ -1,7 +1,7 @@
 {
-  "name": "Fincheck PME",
+  "name": "Fincheck",
   "short_name": "Fincheck",
-  "description": "Gestão financeira para PMEs",
+  "description": "Ferramenta financeira para PME e particulares",
   "start_url": "/dashboard",
   "scope": "/",
   "display": "standalone",

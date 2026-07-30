@@ -1,4 +1,6 @@
+using Fincheck.Application.Abstractions;
 using Fincheck.Application.Behaviors;
+using Fincheck.Application.Common;
 using FluentValidation;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
@@ -11,6 +13,7 @@ public static class DependencyInjection
     {
         services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(DependencyInjection).Assembly));
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
+        services.AddScoped<IPlanGate, PlanGate>();
         // Outermost: serialize all EF work on Blazor circuits (tenant resolve + auth + handlers).
         services.AddTransient(typeof(IPipelineBehavior<,>), typeof(DbConcurrencyBehavior<,>));
         services.AddTransient(typeof(IPipelineBehavior<,>), typeof(TenantResolutionBehavior<,>));

@@ -23,6 +23,7 @@ internal sealed class CompanyConfiguration : IEntityTypeConfiguration<CompanyEnt
         b.ToTable("Companies");
         b.HasKey(x => x.Id);
         b.Property(x => x.Name).HasMaxLength(200).IsRequired();
+        b.Property(x => x.EntityType).IsRequired().HasDefaultValue(0);
         b.Property(x => x.LegalName).HasMaxLength(200);
         b.Property(x => x.Nif).HasMaxLength(20);
         b.Property(x => x.AddressLine).HasMaxLength(300);

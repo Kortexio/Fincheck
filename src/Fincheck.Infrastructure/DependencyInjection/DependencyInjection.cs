@@ -1,8 +1,10 @@
 using Fincheck.Application.Abstractions;
 using Fincheck.Application.Abstractions.Ports;
 using Fincheck.Application.Abstractions.Repositories;
+using Fincheck.Application.Options;
 using Fincheck.Infrastructure.AI;
 using Fincheck.Infrastructure.Banking;
+using Fincheck.Infrastructure.ContextMemory;
 using Fincheck.Infrastructure.Documents;
 using Fincheck.Infrastructure.Email;
 using Fincheck.Infrastructure.Fx;
@@ -38,6 +40,7 @@ public static class DependencyInjection
         services.Configure<DocumentsOptions>(configuration.GetSection(DocumentsOptions.SectionName));
         services.Configure<FxOptions>(configuration.GetSection(FxOptions.SectionName));
         services.Configure<PushOptions>(configuration.GetSection(PushOptions.SectionName));
+        services.Configure<ContextMemoryOptions>(configuration.GetSection(ContextMemoryOptions.SectionName));
         services.AddHttpClient();
 
         var connectionString = configuration.GetConnectionString("DefaultConnection")
@@ -139,8 +142,15 @@ public static class DependencyInjection
         services.AddScoped<IChangeSync>(sp => sp.GetRequiredService<DocumentRepository>());
 
         services.AddScoped<AiInsightRepository>();
-        services.AddScoped<IAiInsightRepository>(sp => sp.GetRequiredService<AiInsightRepository>());
         services.AddScoped<IChangeSync>(sp => sp.GetRequiredService<AiInsightRepository>());
+        services.AddScoped<IAiInsightRepository>(sp =>
+        {
+            var inner = sp.GetRequiredService<AiInsightRepository>();
+            var memory = sp.GetRequiredService<IContextMemoryClient>();
+            return memory.IsConfigured
+                ? new InsightWikiSyncRepository(inner, memory)
+                : inner;
+        });
 
         services.AddScoped<AlertRuleRepository>();
         services.AddScoped<IAlertRuleRepository>(sp => sp.GetRequiredService<AlertRuleRepository>());
@@ -167,17 +177,31 @@ public static class DependencyInjection
         services.AddScoped<IChangeSync>(sp => sp.GetRequiredService<ApiKeyRepository>());
 
         var aiOptions = configuration.GetSection(AiOptions.SectionName).Get<AiOptions>() ?? new AiOptions();
+        var cmOptions = configuration.GetSection(ContextMemoryOptions.SectionName).Get<ContextMemoryOptions>()
+            ?? new ContextMemoryOptions();
         var bankOptions = configuration.GetSection(EnableBankingOptions.SectionName).Get<EnableBankingOptions>() ?? new EnableBankingOptions();
         var mollieOptions = configuration.GetSection(MollieOptions.SectionName).Get<MollieOptions>() ?? new MollieOptions();
         var emailOptions = configuration.GetSection(EmailOptions.SectionName).Get<EmailOptions>() ?? new EmailOptions();
         var fxOptions = configuration.GetSection(FxOptions.SectionName).Get<FxOptions>() ?? new FxOptions();
         var pushOptions = configuration.GetSection(PushOptions.SectionName).Get<PushOptions>() ?? new PushOptions();
+        var integrationOptions = configuration.GetSection(IntegrationOptions.SectionName).Get<IntegrationOptions>()
+            ?? new IntegrationOptions();
+        var allowDemoFallback = integrationOptions.AllowDemoFallback;
+
+        services.AddHttpClient<IContextMemoryClient, ContextMemoryClient>((sp, client) =>
+        {
+            var opts = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<ContextMemoryOptions>>().Value;
+            if (!string.IsNullOrWhiteSpace(opts.BaseUrl))
+                client.BaseAddress = new Uri(opts.BaseUrl.TrimEnd('/') + "/");
+            client.Timeout = TimeSpan.FromSeconds(180);
+        });
 
         // Resolve by credentials/keys (not only global Integrations:UseDemoProviders).
         // ApplicationId present → real Enable Banking unless EnableBanking:UseDemo is true.
         var demoBank = bankOptions.UseDemo || string.IsNullOrWhiteSpace(bankOptions.ApplicationId);
         // AI is controlled by Ai:UseDemo so a remote Ollama server can be used while other adapters stay in demo.
         var demoAi = aiOptions.UseDemo;
+        var useContextMemoryChat = cmOptions.IsConfigured;
         var demoMollie = mollieOptions.UseDemo || string.IsNullOrWhiteSpace(mollieOptions.ApiKey);
         var demoFx = fxOptions.UseDemo;
         var provider = emailOptions.Provider?.Trim() ?? "Demo";
@@ -185,6 +209,30 @@ public static class DependencyInjection
             || string.Equals(provider, "Demo", StringComparison.OrdinalIgnoreCase)
             || (string.Equals(provider, "imap", StringComparison.OrdinalIgnoreCase)
                 && string.IsNullOrWhiteSpace(emailOptions.ImapUser));
+        var demoPush = pushOptions.UseDemo
+            || string.IsNullOrWhiteSpace(pushOptions.VapidPublicKey)
+            || string.IsNullOrWhiteSpace(pushOptions.VapidPrivateKey);
+
+        static void RejectSilentDemo(bool allowFallback, bool explicitDemo, bool resolvedDemo, string integration)
+        {
+            if (!allowFallback && !explicitDemo && resolvedDemo)
+            {
+                throw new InvalidOperationException(
+                    $"Integração '{integration}' está com UseDemo=false mas faltam credenciais. " +
+                    "Configure as keys ou defina Integrations:AllowDemoFallback=true.");
+            }
+        }
+
+        RejectSilentDemo(allowDemoFallback, bankOptions.UseDemo, demoBank, "EnableBanking");
+        RejectSilentDemo(allowDemoFallback, mollieOptions.UseDemo, demoMollie, "Mollie");
+        RejectSilentDemo(allowDemoFallback, emailOptions.UseDemo, demoEmail, "Email");
+        RejectSilentDemo(allowDemoFallback, fxOptions.UseDemo, demoFx, "Fx");
+        RejectSilentDemo(allowDemoFallback, pushOptions.UseDemo, demoPush, "Push");
+        if (!allowDemoFallback && !aiOptions.UseDemo && string.IsNullOrWhiteSpace(aiOptions.BaseUrl) && !useContextMemoryChat)
+        {
+            throw new InvalidOperationException(
+                "Ai:UseDemo=false sem Ai:BaseUrl (e sem ContextMemory). Configure Ollama/CM ou AllowDemoFallback=true.");
+        }
 
         services.AddScoped<DemoBankAggregator>();
         if (demoBank)
@@ -199,7 +247,6 @@ public static class DependencyInjection
         {
             services.AddScoped<IAiInsightGenerator>(sp => sp.GetRequiredService<DemoAiInsightGenerator>());
             services.AddScoped<ICategorizer>(sp => sp.GetRequiredService<DemoCategorizer>());
-            services.AddScoped<IFinancialChat>(sp => sp.GetRequiredService<DemoFinancialChat>());
             services.AddScoped<IInsightNarrator>(sp => sp.GetRequiredService<PassthroughInsightNarrator>());
         }
         else
@@ -208,10 +255,29 @@ public static class DependencyInjection
             services.AddScoped<IAiInsightGenerator>(sp => sp.GetRequiredService<OllamaInsightGenerator>());
             services.AddHttpClient<OllamaCategorizer>();
             services.AddScoped<ICategorizer>(sp => sp.GetRequiredService<OllamaCategorizer>());
-            services.AddHttpClient<OllamaFinancialChat>();
-            services.AddScoped<IFinancialChat>(sp => sp.GetRequiredService<OllamaFinancialChat>());
             services.AddHttpClient<OllamaInsightNarrator>();
             services.AddScoped<IInsightNarrator>(sp => sp.GetRequiredService<OllamaInsightNarrator>());
+        }
+
+        if (useContextMemoryChat)
+        {
+            services.AddHttpClient<ContextMemoryFinancialChat>((sp, client) =>
+            {
+                var opts = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<ContextMemoryOptions>>().Value;
+                if (!string.IsNullOrWhiteSpace(opts.BaseUrl))
+                    client.BaseAddress = new Uri(opts.BaseUrl.TrimEnd('/') + "/");
+                client.Timeout = TimeSpan.FromSeconds(Math.Max(30, aiOptions.TimeoutSeconds));
+            });
+            services.AddScoped<IFinancialChat>(sp => sp.GetRequiredService<ContextMemoryFinancialChat>());
+        }
+        else if (demoAi)
+        {
+            services.AddScoped<IFinancialChat>(sp => sp.GetRequiredService<DemoFinancialChat>());
+        }
+        else
+        {
+            services.AddHttpClient<OllamaFinancialChat>();
+            services.AddScoped<IFinancialChat>(sp => sp.GetRequiredService<OllamaFinancialChat>());
         }
 
         services.AddSingleton<DemoFxRateProvider>();
@@ -272,8 +338,6 @@ public static class DependencyInjection
         else
             services.AddScoped<INifValidator>(sp => sp.GetRequiredService<HttpAtNifValidator>());
 
-        var integrationOptions = configuration.GetSection(IntegrationOptions.SectionName).Get<IntegrationOptions>()
-            ?? new IntegrationOptions();
         var documentsOptions = configuration.GetSection(DocumentsOptions.SectionName).Get<DocumentsOptions>()
             ?? new DocumentsOptions();
         var demoSupplierEnrichment = integrationOptions.UseDemoProviders || documentsOptions.UseDemoEnrichment;
@@ -296,7 +360,7 @@ public static class DependencyInjection
 
         services.AddScoped<DemoPushNotifier>();
         services.AddScoped<WebPushNotifier>();
-        if (pushOptions.UseDemo)
+        if (demoPush)
             services.AddScoped<IPushNotifier>(sp => sp.GetRequiredService<DemoPushNotifier>());
         else
             services.AddScoped<IPushNotifier>(sp => sp.GetRequiredService<WebPushNotifier>());

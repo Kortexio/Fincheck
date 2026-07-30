@@ -32,6 +32,7 @@ services:
   keycloak:
     image: quay.io/keycloak/keycloak:26.2
     container_name: fincheck-keycloak
+    profiles: ["local-keycloak"]
     command: ["start-dev", "--import-realm"]
     ports:
       - "${KEYCLOAK_PORT:-8180}:8080"
@@ -70,30 +71,41 @@ services:
       DisableHttpsRedirection: "true"
       Database__UseSqlite: "false"
       ConnectionStrings__DefaultConnection: >-
-        Host=${FINCHECK_DB_HOST:-postgresql.kortexio.io};Port=${FINCHECK_DB_PORT:-5432};Database=${FINCHECK_DB_NAME:-fincheck};Username=${FINCHECK_DB_USER:-fincheck};Password=${FINCHECK_DB_PASSWORD:-fincheck_dev};SSL Mode=Prefer;Timeout=30
-      Integrations__UseDemoProviders: "true"
-      Integrations__SeedDemoData: "true"
+        Host=${FINCHECK_DB_HOST:-postgresql.kortexio.io};Port=${FINCHECK_DB_PORT:-5432};Database=${FINCHECK_DB_NAME:-fincheck};Username=${FINCHECK_DB_USER:-fincheck};Password=${FINCHECK_DB_PASSWORD};SSL Mode=Prefer;Timeout=30
+      Integrations__UseDemoProviders: ${INTEGRATIONS_USE_DEMO_PROVIDERS:-true}
+      Integrations__SeedDemoData: ${INTEGRATIONS_SEED_DEMO_DATA:-false}
+      Integrations__AllowDemoFallback: ${INTEGRATIONS_ALLOW_DEMO_FALLBACK:-true}
       Integrations__EnsureDemoAccount: "true"
-      # Sem Ollama na stack network-infra: demo por defeito. Com Ollama na rede: Ai__UseDemo=false
       Ai__UseDemo: ${AI_USE_DEMO:-true}
-      Ai__BaseUrl: ${AI_BASE_URL:-http://ollama:11434}
-      Ai__Model: ${AI_MODEL:-llama3.2}
-      Ai__TimeoutSeconds: "180"
-      Keycloak__Enabled: "true"
-      Keycloak__Authority: http://localhost:${KEYCLOAK_PORT:-8180}/realms/fincheck
-      Keycloak__MetadataAddress: http://keycloak:8080/realms/fincheck/.well-known/openid-configuration
-      Keycloak__ClientId: fincheck-web
-      Keycloak__ClientSecret: ${KEYCLOAK_CLIENT_SECRET:-fincheck-dev-secret}
-      Keycloak__RequireHttpsMetadata: "false"
+      Ai__BaseUrl: ${AI_BASE_URL:-}
+      Ai__Model: ${AI_MODEL:-}
+      Ai__TimeoutSeconds: ${AI_TIMEOUT_SECONDS:-180}
+      ContextMemory__BaseUrl: ${CONTEXT_MEMORY_BASE_URL:-}
+      ContextMemory__AppId: ${CONTEXT_MEMORY_APP_ID:-fincheck}
+      ContextMemory__ApiKey: ${CONTEXT_MEMORY_API_KEY:-}
+      ContextMemory__NumCtx: ${CONTEXT_MEMORY_NUM_CTX:-32768}
+      EnableBanking__UseDemo: ${ENABLE_BANKING_USE_DEMO:-true}
+      Mollie__UseDemo: ${MOLLIE_USE_DEMO:-true}
+      Mollie__ApiKey: ${MOLLIE_API_KEY:-}
+      Mollie__WebhookSecret: ${MOLLIE_WEBHOOK_SECRET:-}
       Mollie__RedirectUrl: http://localhost:${FINCHECK_PORT:-5300}/subscription
       Mollie__WebhookUrl: http://localhost:${FINCHECK_PORT:-5300}/api/webhooks/mollie
+      Mollie__WebhookSecret: ${MOLLIE_WEBHOOK_SECRET:-}
+      Email__UseDemo: ${EMAIL_USE_DEMO:-true}
+      Fx__UseDemo: ${FX_USE_DEMO:-true}
+      Push__UseDemo: ${PUSH_USE_DEMO:-true}
+      Keycloak__Enabled: ${KEYCLOAK_ENABLED:-true}
+      Keycloak__Authority: ${KEYCLOAK_AUTHORITY:-http://localhost:8180/realms/fincheck}
+      Keycloak__MetadataAddress: ${KEYCLOAK_METADATA_ADDRESS:-http://keycloak:8080/realms/fincheck/.well-known/openid-configuration}
+      Keycloak__ClientId: ${KEYCLOAK_CLIENT_ID:-fincheck-web}
+      Keycloak__ClientSecret: ${KEYCLOAK_CLIENT_SECRET:-}
+      Keycloak__RequireHttpsMetadata: ${KEYCLOAK_REQUIRE_HTTPS_METADATA:-false}
     volumes:
       - fincheck_data:/app/Data
+      - fincheck_documents:/app/App_Data/documents
     depends_on:
       db-init:
         condition: service_completed_successfully
-      keycloak:
-        condition: service_started
     networks:
       - cm
     restart: unless-stopped
@@ -106,3 +118,4 @@ networks:
 
 volumes:
   fincheck_data:
+  fincheck_documents:

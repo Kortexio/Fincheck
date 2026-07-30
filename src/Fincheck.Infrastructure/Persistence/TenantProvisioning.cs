@@ -136,7 +136,8 @@ public sealed partial class TenantProvisioning : ITenantProvisioning
                     publicRow.Country,
                     publicRow.Phone,
                     publicRow.ContactEmail,
-                    publicRow.Id);
+                    publicRow.Id,
+                    publicRow.EntityType);
 
             await InsertCompanyIntoSchemaAsync(
                 safe,
@@ -281,6 +282,31 @@ public sealed partial class TenantProvisioning : ITenantProvisioning
             tenants.Count);
     }
 
+    public async Task EnsureCompanyEntityTypeColumnAsync(CancellationToken ct = default)
+    {
+        var provider = _db.Database.ProviderName ?? string.Empty;
+        if (!provider.Contains("Npgsql", StringComparison.OrdinalIgnoreCase))
+            return;
+
+#pragma warning disable EF1002
+        async Task AlterAsync(string schema)
+        {
+            await _db.Database.ExecuteSqlRawAsync(
+                $"""ALTER TABLE "{schema}"."Companies" ADD COLUMN IF NOT EXISTS "EntityType" integer NOT NULL DEFAULT 0""",
+                ct);
+        }
+
+        await AlterAsync("public");
+        var tenants = await _db.Tenants.AsNoTracking().ToListAsync(ct);
+        foreach (var tenant in tenants)
+            await AlterAsync(SanitizeSchema(tenant.SchemaName));
+#pragma warning restore EF1002
+
+        _logger.LogInformation(
+            "Ensured Companies.EntityType in public + {Count} tenant schemas",
+            tenants.Count);
+    }
+
     private async Task<int> CountCompaniesInSchemaAsync(string schema, Guid tenantId, CancellationToken ct)
     {
         var connection = _db.Database.GetDbConnection();
@@ -306,8 +332,8 @@ public sealed partial class TenantProvisioning : ITenantProvisioning
         var id = company.Id ?? Guid.NewGuid();
         var sql =
             "INSERT INTO \"" + schema + "\".\"Companies\" " +
-            "(\"Id\", \"TenantId\", \"Name\", \"LegalName\", \"Nif\", \"AddressLine\", \"City\", \"PostalCode\", \"Country\", \"Phone\", \"ContactEmail\") " +
-            "SELECT {0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9}, {10} " +
+            "(\"Id\", \"TenantId\", \"Name\", \"LegalName\", \"Nif\", \"AddressLine\", \"City\", \"PostalCode\", \"Country\", \"Phone\", \"ContactEmail\", \"EntityType\") " +
+            "SELECT {0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9}, {10}, {11} " +
             "WHERE NOT EXISTS (SELECT 1 FROM \"" + schema + "\".\"Companies\" c WHERE c.\"TenantId\" = {1})";
         await _db.Database.ExecuteSqlRawAsync(
             sql,
@@ -321,7 +347,8 @@ public sealed partial class TenantProvisioning : ITenantProvisioning
             company.PostalCode,
             string.IsNullOrWhiteSpace(company.Country) ? "PT" : company.Country!,
             company.Phone,
-            company.ContactEmail);
+            company.ContactEmail,
+            company.EntityType);
     }
 
     internal static string SanitizeSchema(string schemaName) =>

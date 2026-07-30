@@ -1,11 +1,13 @@
 @inherits LayoutComponentBase
 
-<div class="login-page bg-body-secondary min-vh-100 d-flex align-items-center">
-    <div class="login-box w-100" style="max-width: 420px; margin: 0 auto;">
-        <div class="login-logo mb-3 text-center">
-            <a href="/" class="fc-brand text-decoration-none">
-                Fincheck <span class="fc-brand-accent">PME</span>
+<div class="fc-auth-shell">
+    <div class="fc-auth-panel">
+        <div class="fc-auth-hero">
+            <a href="/" class="fc-brand-mark fc-brand-mark--hero">
+                <img class="fc-brand-mark__icon" src="/img/fincheck-mark.svg" alt="" width="44" height="44" />
+                <span class="fc-brand-mark__word">Fincheck</span>
             </a>
+            <p class="fc-auth-hero__tagline">Ferramenta financeira para PME e particulares</p>
         </div>
         @Body
     </div>

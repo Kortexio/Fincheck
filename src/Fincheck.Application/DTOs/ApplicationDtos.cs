@@ -18,7 +18,8 @@ public sealed record TenantDto(
     string? PostalCode = null,
     string? Country = null,
     string? Phone = null,
-    string? ContactEmail = null);
+    string? ContactEmail = null,
+    EntityType EntityType = EntityType.Company);
 
 public sealed record MembershipDto(
     Guid Id,
@@ -203,7 +204,8 @@ public sealed record CompanyProfileDto(
     string? Country,
     string? Phone,
     string? ContactEmail,
-    bool IsComplete);
+    bool IsComplete,
+    EntityType EntityType = EntityType.Company);
 
 public sealed record DashboardSummaryDto(
     decimal TotalBalance,

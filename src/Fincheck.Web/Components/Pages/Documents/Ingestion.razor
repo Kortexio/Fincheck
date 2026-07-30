@@ -7,9 +7,9 @@
 
 <PageTitle>Documentos</PageTitle>
 
-<div class="d-flex justify-content-between align-items-center mb-3">
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
     <h3 class="mb-0">Ingestão de documentos</h3>
-    <button class="btn btn-primary" @onclick="ProcessIngestion" disabled="@_busy">
+    <button class="btn btn-outline-primary" @onclick="ProcessIngestion" disabled="@_busy">
         <i class="bi bi-envelope-arrow-down me-1"></i>Processar email
     </button>
 </div>
@@ -18,12 +18,32 @@
 
 <div class="card mb-3">
     <div class="card-header">
-        <h3 class="card-title">Estado</h3>
+        <h3 class="card-title">Upload manual (PDF)</h3>
+    </div>
+    <div class="card-body">
+        <p class="text-muted small">
+            Carregue uma fatura PDF para extracção e fila de revisão (mesmo pipeline do email).
+        </p>
+        <InputFile OnChange="OnFileSelected" accept=".pdf,application/pdf" class="form-control" disabled="@_busy" />
+        @if (!string.IsNullOrEmpty(_uploadName))
+        {
+            <p class="small mt-2 mb-0">Seleccionado: <strong>@_uploadName</strong>
+                <button class="btn btn-sm btn-primary ms-2" @onclick="UploadAsync" disabled="@(_busy || _uploadBytes is null)">
+                    Carregar
+                </button>
+            </p>
+        }
+    </div>
+</div>
+
+<div class="card mb-3">
+    <div class="card-header">
+        <h3 class="card-title">Estado — email</h3>
     </div>
     <div class="card-body">
         @if (_busy)
         {
-            <LoadingSpinner Message="A processar ingestão de email..." />
+            <LoadingSpinner Message="A processar..." />
         }
         else
         {
@@ -32,7 +52,7 @@
             </p>
             @if (_lastProcessed is not null)
             {
-                <p class="mt-2 mb-0">Última execução: <strong>@_lastProcessed</strong> documento(s) processado(s).</p>
+                <p class="mt-2 mb-0">Última execução email: <strong>@_lastProcessed</strong> documento(s).</p>
             }
         }
     </div>
@@ -85,6 +105,8 @@
     private string? _success;
     private int? _lastProcessed;
     private IReadOnlyList<DocumentReviewDto>? _docs;
+    private byte[]? _uploadBytes;
+    private string? _uploadName;
 
     protected override async Task OnInitializedAsync() => await LoadDocsAsync();
 
@@ -97,6 +119,50 @@
         else
             _docs = result.Value;
         _loading = false;
+    }
+
+    private async Task OnFileSelected(InputFileChangeEventArgs e)
+    {
+        _error = null;
+        _uploadName = null;
+        _uploadBytes = null;
+        var file = e.File;
+        if (file is null)
+            return;
+
+        if (file.Size > 15 * 1024 * 1024)
+        {
+            _error = "PDF demasiado grande (máx. 15 MB).";
+            return;
+        }
+
+        await using var stream = file.OpenReadStream(15 * 1024 * 1024);
+        using var ms = new MemoryStream();
+        await stream.CopyToAsync(ms);
+        _uploadBytes = ms.ToArray();
+        _uploadName = file.Name;
+    }
+
+    private async Task UploadAsync()
+    {
+        if (_uploadBytes is null || string.IsNullOrWhiteSpace(_uploadName))
+            return;
+
+        _busy = true;
+        _error = null;
+        _success = null;
+        var result = await Mediator.Send(new UploadInvoiceDocumentCommand(_uploadName, _uploadBytes));
+        if (result.IsFailure)
+            _error = result.Error.ToString();
+        else
+        {
+            _success = "PDF carregado e enviado para revisão.";
+            _uploadBytes = null;
+            _uploadName = null;
+            await LoadDocsAsync();
+        }
+
+        _busy = false;
     }
 
     private async Task ProcessIngestion()

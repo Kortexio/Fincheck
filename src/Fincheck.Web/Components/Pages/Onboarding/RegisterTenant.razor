@@ -3,30 +3,31 @@
 @rendermode FincheckRenderMode.NoPrerender
 @using System.ComponentModel.DataAnnotations
 @using Fincheck.Application.Features.Tenants
+@using Fincheck.Domain.Enums
 @using Microsoft.AspNetCore.Components.Authorization
 @inject IMediator Mediator
 @inject NavigationManager Navigation
 @inject AuthenticationStateProvider AuthState
 
-<PageTitle>Registar empresa</PageTitle>
+<PageTitle>Registar entidade</PageTitle>
 
-<h3 class="mb-3">Onboarding — Registar PME</h3>
+<h3 class="mb-3 fc-page-title">Onboarding — Registar entidade</h3>
 
 <ResultAlert ErrorMessage="@_error" SuccessMessage="@_success" />
 
 @if (_alreadyHasTenant)
 {
     <div class="callout callout-info">
-        <h5>Já tem uma empresa associada</h5>
-        <p class="mb-2">Pode atualizar os dados da PME em qualquer momento.</p>
-        <a class="btn btn-primary" href="/settings/company">Editar dados da empresa</a>
+        <h5>Já tem uma entidade associada</h5>
+        <p class="mb-2">Pode atualizar os dados em qualquer momento.</p>
+        <a class="btn btn-primary" href="/settings/company">Editar dados da entidade</a>
     </div>
 }
 else
 {
     <div class="card" style="max-width: 720px;">
         <div class="card-header">
-            <h3 class="card-title">Dados da empresa</h3>
+            <h3 class="card-title">Dados da entidade</h3>
         </div>
         <div class="card-body">
             <EditForm Model="_model" OnValidSubmit="SubmitAsync">
@@ -34,15 +35,25 @@ else
                 <ValidationSummary class="text-danger" />
 
                 <div class="row g-3">
+                    <div class="col-12">
+                        <label class="form-label">Tipo *</label>
+                        <InputSelect class="form-select" @bind-Value="_model.EntityType">
+                            <option value="@EntityType.Company">Empresa</option>
+                            <option value="@EntityType.Individual">Pessoa física</option>
+                        </InputSelect>
+                    </div>
                     <div class="col-md-6">
-                        <label class="form-label">Nome comercial *</label>
+                        <label class="form-label">@(_model.EntityType == EntityType.Individual ? "Nome completo *" : "Nome comercial *")</label>
                         <InputText class="form-control" @bind-Value="_model.CompanyName" />
                         <ValidationMessage For="() => _model.CompanyName" />
                     </div>
-                    <div class="col-md-6">
-                        <label class="form-label">Razão social</label>
-                        <InputText class="form-control" @bind-Value="_model.LegalName" />
-                    </div>
+                    @if (_model.EntityType == EntityType.Company)
+                    {
+                        <div class="col-md-6">
+                            <label class="form-label">Nome legal</label>
+                            <InputText class="form-control" @bind-Value="_model.LegalName" />
+                        </div>
+                    }
                     <div class="col-md-4">
                         <label class="form-label">NIF</label>
                         <InputText class="form-control" @bind-Value="_model.Nif" maxlength="9" />
@@ -80,7 +91,7 @@ else
                 </p>
 
                 <button type="submit" class="btn btn-primary mt-3" disabled="@_busy">
-                    @(_busy ? "A criar..." : "Criar empresa")
+                    @(_busy ? "A criar..." : "Criar entidade")
                 </button>
             </EditForm>
         </div>
@@ -117,20 +128,21 @@ else
             _model.CompanyName,
             _model.OwnerEmail,
             "already-authenticated",
-            NullIfEmpty(_model.LegalName),
+            _model.EntityType == EntityType.Individual ? null : NullIfEmpty(_model.LegalName),
             NullIfEmpty(_model.Nif),
             NullIfEmpty(_model.AddressLine),
             NullIfEmpty(_model.City),
             NullIfEmpty(_model.PostalCode),
             NullIfEmpty(_model.Country) ?? "PT",
             NullIfEmpty(_model.Phone),
-            _model.OwnerEmail));
+            _model.OwnerEmail,
+            _model.EntityType));
 
         if (result.IsFailure)
             _error = result.Error.ToString();
         else
         {
-            _success = "Empresa criada com sucesso.";
+            _success = "Entidade criada com sucesso.";
             Navigation.NavigateTo("/settings/company");
         }
 
@@ -142,7 +154,9 @@ else
 
     private sealed class Model
     {
-        [Required(ErrorMessage = "Indique o nome da empresa.")]
+        public EntityType EntityType { get; set; } = EntityType.Company;
+
+        [Required(ErrorMessage = "Indique o nome.")]
         [StringLength(200)]
         public string CompanyName { get; set; } = string.Empty;
 

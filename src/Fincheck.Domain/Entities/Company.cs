@@ -1,16 +1,18 @@
 using Fincheck.Domain.Common;
+using Fincheck.Domain.Enums;
 using Fincheck.Domain.Errors;
 using Fincheck.Domain.ValueObjects;
 using Fincheck.Shared;
 
 namespace Fincheck.Domain.Entities;
 
-/// <summary>PME company profile — lives in the tenant PostgreSQL schema (one row per tenant).</summary>
+/// <summary>Entity profile (company or individual) — lives in the tenant PostgreSQL schema (one row per tenant).</summary>
 public sealed class Company : Entity
 {
     private Company(
         CompanyId id,
         TenantId tenantId,
+        EntityType entityType,
         string name,
         string? legalName,
         Nif? nif,
@@ -23,6 +25,7 @@ public sealed class Company : Entity
     {
         Id = id;
         TenantId = tenantId;
+        EntityType = entityType;
         Name = name;
         LegalName = legalName;
         Nif = nif;
@@ -36,6 +39,7 @@ public sealed class Company : Entity
 
     public CompanyId Id { get; }
     public TenantId TenantId { get; }
+    public EntityType EntityType { get; private set; }
     public string Name { get; private set; }
     public string? LegalName { get; private set; }
     public Nif? Nif { get; private set; }
@@ -60,7 +64,8 @@ public sealed class Company : Entity
         string? postalCode = null,
         string? country = null,
         string? phone = null,
-        string? contactEmail = null)
+        string? contactEmail = null,
+        EntityType entityType = EntityType.Company)
     {
         if (string.IsNullOrWhiteSpace(name))
             return DomainErrors.Company.NameRequired;
@@ -68,6 +73,7 @@ public sealed class Company : Entity
         var company = new Company(
             CompanyId.New(),
             tenantId,
+            entityType,
             name.Trim(),
             null,
             null,
@@ -87,7 +93,8 @@ public sealed class Company : Entity
             postalCode,
             country ?? "PT",
             phone,
-            contactEmail);
+            contactEmail,
+            entityType);
         if (update.IsFailure)
             return Result.Failure<Company>(update.Error);
 
@@ -103,10 +110,14 @@ public sealed class Company : Entity
         string? postalCode,
         string? country,
         string? phone,
-        string? contactEmail)
+        string? contactEmail,
+        EntityType entityType = EntityType.Company)
     {
         if (string.IsNullOrWhiteSpace(name))
             return DomainErrors.Company.NameRequired;
+
+        if (entityType is not EntityType.Company and not EntityType.Individual)
+            return DomainErrors.Company.InvalidEntityType;
 
         Nif? parsedNif = null;
         if (!string.IsNullOrWhiteSpace(nif))
@@ -126,8 +137,9 @@ public sealed class Company : Entity
             parsedEmail = emailResult.Value.Value;
         }
 
+        EntityType = entityType;
         Name = name.Trim();
-        LegalName = TrimOrNull(legalName);
+        LegalName = entityType == EntityType.Individual ? null : TrimOrNull(legalName);
         Nif = parsedNif;
         AddressLine = TrimOrNull(addressLine);
         City = TrimOrNull(city);
@@ -162,8 +174,9 @@ public sealed class Company : Entity
         string? postalCode,
         string? country,
         string? phone,
-        string? contactEmail) =>
-        new(id, tenantId, name, legalName, nif, addressLine, city, postalCode, country, phone, contactEmail);
+        string? contactEmail,
+        EntityType entityType = EntityType.Company) =>
+        new(id, tenantId, entityType, name, legalName, nif, addressLine, city, postalCode, country, phone, contactEmail);
 
     private static string? TrimOrNull(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();

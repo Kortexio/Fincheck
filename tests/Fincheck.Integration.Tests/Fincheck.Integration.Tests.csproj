@@ -19,6 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\Fincheck.Domain\Fincheck.Domain.csproj" />
     <ProjectReference Include="..\..\src\Fincheck.Infrastructure\Fincheck.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Fincheck.Web\Fincheck.Web.csproj" />
   </ItemGroup>

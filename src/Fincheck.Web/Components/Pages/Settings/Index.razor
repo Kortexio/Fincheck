@@ -24,9 +24,11 @@ else if (_tenant is not null)
         </div>
         <div class="card-body">
             <dl class="row mb-0">
-                <dt class="col-sm-3">Empresa</dt>
+                <dt class="col-sm-3">Entidade</dt>
                 <dd class="col-sm-9">@_tenant.Name</dd>
-                <dt class="col-sm-3">Razão social</dt>
+                <dt class="col-sm-3">Tipo</dt>
+                <dd class="col-sm-9">@(_tenant.EntityType == Fincheck.Domain.Enums.EntityType.Individual ? "Pessoa física" : "Empresa")</dd>
+                <dt class="col-sm-3">Nome legal</dt>
                 <dd class="col-sm-9">@(_tenant.LegalName ?? "—")</dd>
                 <dt class="col-sm-3">NIF</dt>
                 <dd class="col-sm-9">@(_tenant.Nif ?? "—")</dd>
@@ -81,7 +83,7 @@ else if (_tenant is not null)
             </dl>
         </div>
         <div class="card-footer">
-            <a class="btn btn-primary" href="/settings/company">Editar dados da empresa</a>
+            <a class="btn btn-primary" href="/settings/company">Editar dados da entidade</a>
             <a class="btn btn-outline-secondary ms-2" href="/Account/Manage">Gerir conta</a>
             <a class="btn btn-outline-secondary ms-2" href="/settings/audit">Auditoria de ações</a>
             <a class="btn btn-outline-secondary ms-2" href="/settings/api-keys">API Keys</a>
@@ -116,8 +118,8 @@ else
 {
     <div class="callout callout-warning">
         <h5>Tenant não configurado</h5>
-        <p class="mb-2">Complete o onboarding para criar a sua empresa.</p>
-        <a class="btn btn-primary" href="/onboarding/tenant">Criar empresa</a>
+        <p class="mb-2">Complete o onboarding para criar a sua entidade.</p>
+        <a class="btn btn-primary" href="/onboarding/tenant">Criar entidade</a>
     </div>
 }
 

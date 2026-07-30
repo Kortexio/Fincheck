@@ -5,9 +5,11 @@ using Fincheck.Application.Features.Invoices;
 using Fincheck.Application.Features.Reports;
 using Fincheck.Domain.Enums;
 using Fincheck.Domain.ValueObjects;
+using Fincheck.Infrastructure.Options;
 using Fincheck.Infrastructure.Payments;
 using Fincheck.Infrastructure.Security;
 using MediatR;
+using Microsoft.Extensions.Options;
 
 namespace Fincheck.Web.Endpoints;
 
@@ -133,10 +135,26 @@ public static class FincheckApiEndpoints
             ITenantRepository tenants,
             IUnitOfWork uow,
             TenantContext tenantContext,
+            IOptions<MollieOptions> mollieOptions,
             ILoggerFactory loggerFactory,
             CancellationToken ct) =>
         {
             var logger = loggerFactory.CreateLogger("MollieWebhook");
+
+            var expectedSecret = mollieOptions.Value.WebhookSecret;
+            if (!string.IsNullOrWhiteSpace(expectedSecret))
+            {
+                var provided = request.Headers["X-Mollie-Signature"].ToString();
+                if (string.IsNullOrEmpty(provided))
+                    provided = request.Query["signature"].ToString();
+
+                if (!string.Equals(provided, expectedSecret, StringComparison.Ordinal))
+                {
+                    logger.LogWarning("Mollie webhook: invalid or missing signature.");
+                    return Results.Unauthorized();
+                }
+            }
+
             var id = request.Form.TryGetValue("id", out var formId)
                 ? formId.ToString()
                 : request.Query["id"].ToString();

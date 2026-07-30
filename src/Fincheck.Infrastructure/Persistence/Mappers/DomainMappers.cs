@@ -46,12 +46,14 @@ internal static class DomainMappers
             e.PostalCode,
             e.Country,
             e.Phone,
-            e.ContactEmail);
+            e.ContactEmail,
+            (EntityType)e.EntityType);
 
     public static CompanyEntity ToPersistence(Company d) => new()
     {
         Id = d.Id.Value,
         TenantId = d.TenantId.Value,
+        EntityType = (int)d.EntityType,
         Name = d.Name,
         LegalName = d.LegalName,
         Nif = d.Nif?.Value,
@@ -65,6 +67,7 @@ internal static class DomainMappers
 
     public static void Apply(Company d, CompanyEntity e)
     {
+        e.EntityType = (int)d.EntityType;
         e.Name = d.Name;
         e.LegalName = d.LegalName;
         e.Nif = d.Nif?.Value;

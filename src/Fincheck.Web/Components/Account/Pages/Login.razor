@@ -7,18 +7,19 @@
 @inject SignInManager<ApplicationUser> SignInManager
 @inject NavigationManager NavigationManager
 @inject IdentityRedirectManager RedirectManager
+@inject IHostEnvironment HostEnvironment
 
 <PageTitle>Entrar</PageTitle>
 
 <div id="fc-login-loading" class="fc-login-loading" aria-live="polite" aria-busy="false" hidden>
     <div class="spinner-border text-light" role="status" aria-hidden="true"></div>
-    <p class="fc-login-loading__title">A iniciar sess?o...</p>
+    <p class="fc-login-loading__title">A iniciar sessão...</p>
     <p class="fc-login-loading__hint">Aguarde, por favor.</p>
 </div>
 
-<div class="card">
+<div class="card fc-login-card">
     <div class="card-body login-card-body">
-        <p class="login-box-msg">Inicie sess?o na sua conta</p>
+        <p class="login-box-msg">Inicie sessão na sua conta</p>
 
         @if (!string.IsNullOrEmpty(errorMessage))
         {
@@ -30,7 +31,7 @@
             <input type="hidden" name="returnUrl" value="@GetSafeReturnUrl()" />
             <div class="input-group mb-3">
                 <input type="email" name="email" class="form-control" autocomplete="username"
-                       required placeholder="Email" value="demo@fincheck.local" />
+                       required placeholder="Email" value="@(HostEnvironment.IsDevelopment() ? "demo@fincheck.local" : "")" />
                 <div class="input-group-text"><i class="bi bi-envelope"></i></div>
             </div>
             <div class="input-group mb-3">
@@ -49,7 +50,10 @@
                     <button type="submit" id="fc-login-submit" class="btn btn-primary w-100">Entrar</button>
                 </div>
             </div>
-            <p class="mb-1 text-muted small">Demo: demo@fincheck.local / Demo!23456</p>
+            @if (HostEnvironment.IsDevelopment())
+            {
+                <p class="mb-1 text-muted small">Demo: demo@fincheck.local / Demo!23456</p>
+            }
             <p class="mb-1">
                 <a href="/Account/ForgotPassword">Esqueceu a palavra-passe?</a>
             </p>
@@ -84,7 +88,7 @@
     {
         if (string.Equals(Error, "invalid", StringComparison.OrdinalIgnoreCase))
         {
-            errorMessage = "Email ou palavra-passe inv?lidos.";
+            errorMessage = "Email ou palavra-passe inválidos.";
         }
 
         if (HttpContext.User.Identity?.IsAuthenticated == true)

@@ -45,6 +45,18 @@ public sealed class LocalDocumentBlobStore : IDocumentBlobStore
         return await File.ReadAllBytesAsync(storagePath, ct);
     }
 
+    public Task DeleteAsync(string storagePath, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!string.IsNullOrWhiteSpace(storagePath) && File.Exists(storagePath))
+        {
+            File.Delete(storagePath);
+            _logger.LogDebug("Deleted document blob {Path}", storagePath);
+        }
+
+        return Task.CompletedTask;
+    }
+
     public Task<bool> ExistsByHashAsync(TenantId tenantId, string contentHash, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();

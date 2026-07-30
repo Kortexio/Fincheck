@@ -23,7 +23,8 @@ public sealed record RegisterTenantCommand(
     string? PostalCode = null,
     string? Country = null,
     string? Phone = null,
-    string? ContactEmail = null) : IRequest<Result<Guid>>;
+    string? ContactEmail = null,
+    EntityType EntityType = EntityType.Company) : IRequest<Result<Guid>>;
 
 public sealed class RegisterTenantCommandHandler : IRequestHandler<RegisterTenantCommand, Result<Guid>>
 {
@@ -75,7 +76,8 @@ public sealed class RegisterTenantCommandHandler : IRequestHandler<RegisterTenan
             request.PostalCode,
             request.Country,
             request.Phone,
-            request.ContactEmail ?? request.OwnerEmail);
+            request.ContactEmail ?? request.OwnerEmail,
+            request.EntityType);
         if (companyResult.IsFailure)
             return Result.Failure<Guid>(companyResult.Error);
 
@@ -122,7 +124,8 @@ public sealed class RegisterTenantCommandHandler : IRequestHandler<RegisterTenan
             company.Country,
             company.Phone,
             company.ContactEmail,
-            company.Id.Value);
+            company.Id.Value,
+            (int)company.EntityType);
 }
 
 [RequirePermission(Permission.ManageSettings)]
@@ -135,7 +138,8 @@ public sealed record UpdateTenantProfileCommand(
     string? PostalCode,
     string? Country,
     string? Phone,
-    string? ContactEmail) : IRequest<Result>;
+    string? ContactEmail,
+    EntityType EntityType = EntityType.Company) : IRequest<Result>;
 
 public sealed class UpdateTenantProfileCommandHandler : IRequestHandler<UpdateTenantProfileCommand, Result>
 {
@@ -178,7 +182,8 @@ public sealed class UpdateTenantProfileCommandHandler : IRequestHandler<UpdateTe
                 request.PostalCode,
                 request.Country,
                 request.Phone,
-                request.ContactEmail);
+                request.ContactEmail,
+                request.EntityType);
             if (created.IsFailure)
                 return created.Error;
             await _companies.AddAsync(created.Value, cancellationToken);
@@ -194,7 +199,8 @@ public sealed class UpdateTenantProfileCommandHandler : IRequestHandler<UpdateTe
                 request.PostalCode,
                 request.Country,
                 request.Phone,
-                request.ContactEmail);
+                request.ContactEmail,
+                request.EntityType);
             if (update.IsFailure)
                 return update;
         }
@@ -259,5 +265,6 @@ public sealed class GetCurrentTenantQueryHandler : IRequestHandler<GetCurrentTen
             company?.PostalCode,
             company?.Country,
             company?.Phone,
-            company?.ContactEmail);
+            company?.ContactEmail,
+            company?.EntityType ?? EntityType.Company);
 }

@@ -57,6 +57,7 @@ public sealed class DemoDataSeeder
         await provisioningEarly.EnsureGenerateInsightsPermissionAsync(ct);
         await provisioningEarly.EnsureBankAccountExternalAccountIdColumnAsync(ct);
         await provisioningEarly.EnsureDocumentStorageColumnsAsync(ct);
+        await provisioningEarly.EnsureCompanyEntityTypeColumnAsync(ct);
 
         // Explicit flag only — Development no longer forces demo seed.
         var seedDemo = configuration.GetValue("Integrations:SeedDemoData", false);

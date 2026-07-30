@@ -13,5 +13,7 @@ public interface IDocumentBlobStore
 
     Task<byte[]?> ReadAsync(string storagePath, CancellationToken ct = default);
 
+    Task DeleteAsync(string storagePath, CancellationToken ct = default);
+
     Task<bool> ExistsByHashAsync(TenantId tenantId, string contentHash, CancellationToken ct = default);
 }

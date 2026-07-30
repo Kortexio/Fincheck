@@ -5,9 +5,18 @@
 @inject IMediator Mediator
 @inject NavigationManager Navigation
 
-<PageTitle>Subscrição</PageTitle>
+<PageTitle>Plano e pagamento</PageTitle>
 
-<h3 class="mb-3">Subscrição</h3>
+<h3 class="mb-3">Plano e pagamento</h3>
+
+<div class="callout callout-warning">
+    <p class="mb-0">
+        O Fincheck <strong>não processa subscrições recorrentes automáticas</strong>. Cada pagamento
+        é um <strong>pagamento único</strong> (via Mollie) que ativa o plano escolhido por um período.
+        Quando esse período terminar, terá de voltar aqui e efetuar novo pagamento para renovar o acesso —
+        não há cobrança automática nem renovação silenciosa no seu cartão/conta.
+    </p>
+</div>
 
 <ResultAlert ErrorMessage="@_error" SuccessMessage="@_success" />
 
@@ -23,7 +32,7 @@ else
             Plano atual: <strong>@_status.Plan</strong> · Estado: <strong>@_status.Status</strong>
             @if (_status.CurrentPeriodEnd is not null)
             {
-                <span> · Renova em @_status.CurrentPeriodEnd.Value.ToLocalTime().ToString("d")</span>
+                <span> · Acesso válido até @_status.CurrentPeriodEnd.Value.ToLocalTime().ToString("d")</span>
             }
         </div>
     }
@@ -43,7 +52,7 @@ else
                     <div class="card-body">
                         <p class="text-muted">@PlanDescription(plan)</p>
                         <button class="btn btn-primary w-100" @onclick="() => Checkout(plan)" disabled="@(_busy || IsCurrent(plan))">
-                            @(IsCurrent(plan) ? "Plano atual" : "Subscrever")
+                            @(IsCurrent(plan) ? "Plano atual" : "Pagar plano")
                         </button>
                     </div>
                 </div>
@@ -89,7 +98,7 @@ else
         else if (!string.IsNullOrWhiteSpace(result.Value.CheckoutUrl))
             Navigation.NavigateTo(result.Value.CheckoutUrl, forceLoad: true);
         else
-            _success = "Sessão de checkout criada.";
+            _success = "Pagamento iniciado.";
         _busy = false;
     }
 }

@@ -26,6 +26,11 @@ public static class ApplicationErrors
 
         public static Error ValidationFailed(string message) =>
             Error.Validation("Tenant.Validation", message);
+
+        public static readonly Error Suspended =
+            Error.Forbidden(
+                "Tenant.Suspended",
+                "A sua conta está suspensa. Regularize o pagamento do plano em \"Plano e pagamento\" para voltar a usar esta funcionalidade.");
     }
 
     public static class Membership

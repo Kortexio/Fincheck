@@ -113,7 +113,8 @@ public sealed class GetDashboardSummaryQueryHandler : IRequestHandler<GetDashboa
                 company.Country,
                 company.Phone,
                 company.ContactEmail,
-                company.IsComplete);
+                company.IsComplete,
+                company.EntityType);
         }
         else
         {

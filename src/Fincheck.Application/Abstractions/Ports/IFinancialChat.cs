@@ -1,8 +1,14 @@
+using Fincheck.Application.Models;
 using Fincheck.Domain.ValueObjects;
 
 namespace Fincheck.Application.Abstractions.Ports;
 
 public interface IFinancialChat
 {
-    Task<string> AskAsync(TenantId tenantId, string question, CancellationToken ct = default);
+    Task<FinancialChatReply> AskAsync(
+        TenantId tenantId,
+        string question,
+        string? sessionId = null,
+        string? userId = null,
+        CancellationToken ct = default);
 }

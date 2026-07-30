@@ -64,7 +64,10 @@ public static class DomainErrors
     public static class Company
     {
         public static readonly Error NameRequired =
-            Error.Validation("Company.NameRequired", "Company name is required.");
+            Error.Validation("Company.NameRequired", "Name is required.");
+
+        public static readonly Error InvalidEntityType =
+            Error.Validation("Company.InvalidEntityType", "Entity type must be Company or Individual.");
 
         public static readonly Error NotFound =
             Error.NotFound("Company.NotFound", "Company profile was not found.");

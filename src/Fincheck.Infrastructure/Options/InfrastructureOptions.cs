@@ -4,6 +4,12 @@ public sealed class IntegrationOptions
 {
     public const string SectionName = "Integrations";
     public bool UseDemoProviders { get; set; } = true;
+
+    /// <summary>
+    /// When false, missing credentials for a non-demo integration throw at startup instead of silently using demo adapters.
+    /// Prefer false in Production.
+    /// </summary>
+    public bool AllowDemoFallback { get; set; } = true;
 }
 
 public sealed class AiOptions
@@ -38,6 +44,13 @@ public sealed class MollieOptions
     public string RedirectUrl { get; set; } = string.Empty;
     public string WebhookUrl { get; set; } = string.Empty;
     public bool UseDemo { get; set; } = true;
+
+    /// <summary>
+    /// Optional shared secret for the inbound Mollie webhook. Mollie itself does not sign webhook
+    /// calls, so when this is set we require a matching value on the "X-Mollie-Signature" header
+    /// (or "signature" query string) as a simple anti-spoofing measure. Empty means no check (demo default).
+    /// </summary>
+    public string? WebhookSecret { get; set; }
 }
 
 public sealed class EmailOptions

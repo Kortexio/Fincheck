@@ -14,6 +14,7 @@ public class CompanyEntity
 {
     public Guid Id { get; set; }
     public Guid TenantId { get; set; }
+    public int EntityType { get; set; }
     public string Name { get; set; } = string.Empty;
     public string? LegalName { get; set; }
     public string? Nif { get; set; }

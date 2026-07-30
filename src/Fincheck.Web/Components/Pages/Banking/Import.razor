@@ -13,6 +13,14 @@
 
 <ResultAlert ErrorMessage="@_error" SuccessMessage="@_success" />
 
+<div class="callout callout-info mb-3">
+    <h5>Open Banking vs ficheiros</h5>
+    <p class="mb-0">
+        A sincronização Open Banking exige credenciais reais (Enable Banking). Enquanto estiver em modo demo,
+        o caminho suportado para dados reais é <strong>CSV ou PDF</strong> nesta página.
+    </p>
+</div>
+
 <div class="mb-3">
     <label class="form-label">Conta destino</label>
     <select class="form-select" @bind="_accountId" style="max-width: 420px;">
@@ -36,7 +44,7 @@
             </div>
             <div class="card-body">
                 <p class="text-muted">
-                    Extrai movimentos e, quando o PDF traz IBAN/titular/NIF, pode criar a conta e completar a empresa.
+                    Extrai movimentos e, quando o PDF traz IBAN/titular/NIF, pode criar a conta e completar a entidade.
                 </p>
 
                 <div class="mb-3">
@@ -54,7 +62,7 @@
                 </div>
                 <div class="form-check mb-3">
                     <input class="form-check-input" type="checkbox" id="updateCompany" @bind="_updateCompany" disabled="@_busy" />
-                    <label class="form-check-label" for="updateCompany">Atualizar dados da PME (titular, NIF, morada) quando o extrato os tiver</label>
+                    <label class="form-check-label" for="updateCompany">Atualizar dados da entidade (titular, NIF, morada) quando o extrato os tiver</label>
                 </div>
 
                 <button class="btn btn-primary" @onclick="ImportPdfAsync" disabled="@(_busy || _pdfBytes is null)">
@@ -205,7 +213,7 @@
                 if (!string.IsNullOrWhiteSpace(r.Swift))
                     parts.Add($"SWIFT {r.Swift}");
                 if (r.CompanyUpdated)
-                    parts.Add("dados da empresa atualizados");
+                    parts.Add("dados da entidade atualizados");
                 if (!string.IsNullOrWhiteSpace(r.BankName))
                     parts.Add(r.BankName);
                 _success = string.Join(" · ", parts) + $". Confiança: {(r.Confidence * 100):0}%.";

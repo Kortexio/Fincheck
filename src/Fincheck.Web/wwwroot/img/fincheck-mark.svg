@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" role="img" aria-label="Fincheck">
+  <rect width="32" height="32" rx="7" fill="#0d7377"/>
+  <path d="M10 8h12v3.1H13.6v3.2H20.8v3H13.6V24H10V8z" fill="#fff"/>
+  <rect x="10" y="26" width="12" height="2.2" rx="1.1" fill="#7fd4d6"/>
+</svg>

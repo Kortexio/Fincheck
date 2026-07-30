@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Fincheck.Application.Abstractions.Ports;
 using Fincheck.Application.Abstractions.Repositories;
+using Fincheck.Application.Models;
 using Fincheck.Domain.Enums;
 using Fincheck.Domain.ValueObjects;
 using Fincheck.Infrastructure.Options;
@@ -27,27 +28,37 @@ public sealed class DemoFinancialChat : IFinancialChat
         _invoices = invoices;
     }
 
-    public async Task<string> AskAsync(TenantId tenantId, string question, CancellationToken ct = default)
+    public async Task<FinancialChatReply> AskAsync(
+        TenantId tenantId,
+        string question,
+        string? sessionId = null,
+        string? userId = null,
+        CancellationToken ct = default)
     {
         var q = question.ToLowerInvariant();
         var end = DateOnly.FromDateTime(DateTime.UtcNow);
+        var effectiveSession = string.IsNullOrWhiteSpace(sessionId)
+            ? Guid.NewGuid().ToString("N")
+            : sessionId.Trim();
 
+        string answer;
         if (ContainsAny(q, "saldo", "balance", "caixa", "cash"))
         {
             var accounts = await _accounts.ListByTenantAsync(tenantId, ct);
             if (accounts.Count == 0)
-                return "Não há contas bancárias ligadas.";
-
-            var lines = accounts.Select(a =>
-                $"• {a.BankName}: {a.Balance.Amount:0.00} {a.Currency}");
-            var totalByCurrency = accounts
-                .GroupBy(a => a.Currency)
-                .Select(g => $"{g.Sum(x => x.Balance.Amount):0.00} {g.Key}");
-            return "Saldos atuais:\n" + string.Join("\n", lines)
-                   + "\n\nTotais: " + string.Join(", ", totalByCurrency);
+                answer = "Não há contas bancárias ligadas.";
+            else
+            {
+                var lines = accounts.Select(a =>
+                    $"• {a.BankName}: {a.Balance.Amount:0.00} {a.Currency}");
+                var totalByCurrency = accounts
+                    .GroupBy(a => a.Currency)
+                    .Select(g => $"{g.Sum(x => x.Balance.Amount):0.00} {g.Key}");
+                answer = "Saldos atuais:\n" + string.Join("\n", lines)
+                       + "\n\nTotais: " + string.Join(", ", totalByCurrency);
+            }
         }
-
-        if (ContainsAny(q, "despesa", "expense", "gasto", "outflow", "saída", "saida"))
+        else if (ContainsAny(q, "despesa", "expense", "gasto", "outflow", "saída", "saida"))
         {
             var txs = await _transactions.ListByPeriodAsync(tenantId, end.AddDays(-30), end, ct);
             var outflows = txs.Where(t => t.Amount.Amount < 0).ToList();
@@ -56,21 +67,24 @@ public sealed class DemoFinancialChat : IFinancialChat
                 .OrderBy(t => t.Amount.Amount)
                 .Take(5)
                 .Select(t => $"• {t.BookedAt:d} {t.Description}: {t.Amount.Amount:0.00} {t.Amount.Currency}");
-            return $"Despesas nos últimos 30 dias: {total:0.00} ({outflows.Count} movimentos).\n"
+            answer = $"Despesas nos últimos 30 dias: {total:0.00} ({outflows.Count} movimentos).\n"
                    + string.Join("\n", top);
         }
-
-        if (ContainsAny(q, "fatura", "invoice", "conta a pagar", "payable"))
+        else if (ContainsAny(q, "fatura", "invoice", "conta a pagar", "payable"))
         {
             var pending = await _invoices.GetPendingReviewAsync(tenantId, ct);
             var approved = await _invoices.ListAsync(tenantId, InvoiceStatus.Approved, end.AddDays(30), ct);
-            return $"Faturas em revisão: {pending.Count}.\n"
+            answer = $"Faturas em revisão: {pending.Count}.\n"
                    + $"Aprovadas com vencimento até {end.AddDays(30):d}: {approved.Count} "
                    + $"(total {approved.Sum(i => i.Total.Amount):0.00}).";
         }
+        else
+        {
+            answer = "Posso ajudar com perguntas sobre saldo/balance, despesas/expenses ou faturas/invoices. "
+                   + "Reformule a pergunta com uma dessas palavras-chave.";
+        }
 
-        return "Posso ajudar com perguntas sobre saldo/balance, despesas/expenses ou faturas/invoices. "
-               + "Reformule a pergunta com uma dessas palavras-chave.";
+        return new FinancialChatReply { Answer = answer, SessionId = effectiveSession };
     }
 
     private static bool ContainsAny(string haystack, params string[] needles) =>
@@ -108,8 +122,17 @@ public sealed class OllamaFinancialChat : IFinancialChat
         _http.Timeout = TimeSpan.FromSeconds(Math.Max(5, _options.TimeoutSeconds));
     }
 
-    public async Task<string> AskAsync(TenantId tenantId, string question, CancellationToken ct = default)
+    public async Task<FinancialChatReply> AskAsync(
+        TenantId tenantId,
+        string question,
+        string? sessionId = null,
+        string? userId = null,
+        CancellationToken ct = default)
     {
+        var effectiveSession = string.IsNullOrWhiteSpace(sessionId)
+            ? Guid.NewGuid().ToString("N")
+            : sessionId.Trim();
+
         try
         {
             var context = await BuildContextAsync(tenantId, ct);
@@ -124,14 +147,14 @@ public sealed class OllamaFinancialChat : IFinancialChat
 
             var text = await GenerateTextAsync(prompt, ct);
             if (string.IsNullOrWhiteSpace(text))
-                return await _fallback.AskAsync(tenantId, question, ct);
+                return await _fallback.AskAsync(tenantId, question, effectiveSession, userId, ct);
 
-            return text.Trim();
+            return new FinancialChatReply { Answer = text.Trim(), SessionId = effectiveSession };
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Ollama financial chat failed; using demo router.");
-            return await _fallback.AskAsync(tenantId, question, ct);
+            return await _fallback.AskAsync(tenantId, question, effectiveSession, userId, ct);
         }
     }
 

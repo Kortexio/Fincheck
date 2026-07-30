@@ -2,25 +2,53 @@
 @attribute [Authorize]
 @rendermode FincheckRenderMode.NoPrerender
 @using Fincheck.Application.Features.Insights
+@using Fincheck.Application.Models
 @inject IMediator Mediator
+@inject IJSRuntime Js
 
 <PageTitle>Chat financeiro</PageTitle>
 
-<div class="d-flex justify-content-between align-items-center mb-3">
-    <h3 class="mb-0">Chat financeiro</h3>
-    <a class="btn btn-outline-secondary" href="/insights">Insights</a>
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <h3 class="fc-page-title mb-0">Chat financeiro</h3>
+    <div class="d-flex gap-2">
+        <button class="btn btn-outline-secondary" type="button" @onclick="NewChatAsync" disabled="@_busy">
+            Nova conversa
+        </button>
+        <a class="btn btn-outline-secondary" href="/insights">Insights</a>
+    </div>
 </div>
 
 <ResultAlert ErrorMessage="@_error" />
 
-<div class="card mb-3">
-    <div class="card-body">
-        <p class="text-muted mb-3">
-            Pergunte sobre saldo/balance, despesas/expenses ou faturas/invoices.
-        </p>
-        <div class="input-group">
+<div class="fc-chat">
+    <p class="fc-chat__intro">
+        Pergunte sobre saldo, despesas, faturas ou insights. A memória da entidade (insights) vem do ContextMemory;
+        esta conversa mantém o fio actual via sessionId.
+    </p>
+
+    <div class="fc-chat__panel">
+        <div class="fc-chat__messages" id="fc-chat-messages">
+            @if (_messages.Count == 0)
+            {
+                <div class="text-muted small align-self-center my-auto py-5 text-center">
+                    Ainda sem mensagens. Experimente: «Qual é o meu saldo?»
+                </div>
+            }
+            else
+            {
+                @foreach (var msg in _messages)
+                {
+                    <div class="fc-chat__bubble @(msg.IsUser ? "fc-chat__bubble--user" : "fc-chat__bubble--assistant")">
+                        <div class="fc-chat__meta">@(msg.IsUser ? "Você" : "Fincheck")</div>
+                        @msg.Text
+                    </div>
+                }
+            }
+        </div>
+        <div class="fc-chat__composer">
             <input class="form-control" @bind="_question" @bind:event="oninput"
                    placeholder="Qual é o meu saldo?" disabled="@_busy"
+                   aria-label="Pergunta"
                    @onkeydown="OnKeyDown" />
             <button class="btn btn-primary" @onclick="AskAsync" disabled="@(_busy || string.IsNullOrWhiteSpace(_question))">
                 Perguntar
@@ -29,30 +57,16 @@
     </div>
 </div>
 
-@if (_messages.Count > 0)
-{
-    <div class="card">
-        <div class="card-body" style="max-height: 480px; overflow: auto;">
-            @foreach (var msg in _messages)
-            {
-                <div class="mb-3">
-                    <div class="fw-semibold @(msg.IsUser ? "text-primary" : "text-success")">
-                        @(msg.IsUser ? "Você" : "Fincheck")
-                    </div>
-                    <pre class="mb-0 mt-1" style="white-space: pre-wrap; font-family: inherit;">@msg.Text</pre>
-                </div>
-            }
-        </div>
-    </div>
-}
-
 @code {
+    private const string SessionStorageKey = "fincheck.chat.sessionId";
+
     [SupplyParameterFromQuery(Name = "q")]
     public string? QuestionFromQuery { get; set; }
 
     private bool _busy;
     private string? _error;
     private string _question = string.Empty;
+    private string _sessionId = Guid.NewGuid().ToString("N");
     private readonly List<(bool IsUser, string Text)> _messages = [];
 
     protected override void OnInitialized()
@@ -61,10 +75,40 @@
             _question = QuestionFromQuery;
     }
 
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+
+        try
+        {
+            var stored = await Js.InvokeAsync<string?>("localStorage.getItem", SessionStorageKey);
+            if (!string.IsNullOrWhiteSpace(stored))
+                _sessionId = stored.Trim();
+            else
+                await PersistSessionAsync();
+        }
+        catch (JSException)
+        {
+            // localStorage unavailable (prerender / restricted browser) — keep in-memory session.
+        }
+        catch (InvalidOperationException)
+        {
+        }
+    }
+
     private async Task OnKeyDown(KeyboardEventArgs e)
     {
         if (e.Key == "Enter")
             await AskAsync();
+    }
+
+    private async Task NewChatAsync()
+    {
+        _sessionId = Guid.NewGuid().ToString("N");
+        _messages.Clear();
+        _error = null;
+        await PersistSessionAsync();
     }
 
     private async Task AskAsync()
@@ -78,12 +122,33 @@
         _messages.Add((true, q));
         _question = string.Empty;
 
-        var result = await Mediator.Send(new AskFinancialChatQuery(q));
+        var result = await Mediator.Send(new AskFinancialChatQuery(q, _sessionId));
         if (result.IsFailure)
             _error = result.Error.ToString();
         else
-            _messages.Add((false, result.Value));
+        {
+            if (!string.IsNullOrWhiteSpace(result.Value.SessionId))
+            {
+                _sessionId = result.Value.SessionId!;
+                await PersistSessionAsync();
+            }
+            _messages.Add((false, result.Value.Answer));
+        }
 
         _busy = false;
+    }
+
+    private async Task PersistSessionAsync()
+    {
+        try
+        {
+            await Js.InvokeVoidAsync("localStorage.setItem", SessionStorageKey, _sessionId);
+        }
+        catch (JSException)
+        {
+        }
+        catch (InvalidOperationException)
+        {
+        }
     }
 }

@@ -126,6 +126,7 @@ public sealed class SyncBankAccountCommandHandler : IRequestHandler<SyncBankAcco
     private readonly IBankAccountRepository _accounts;
     private readonly IBankTransactionRepository _transactions;
     private readonly ITenantContext _tenantContext;
+    private readonly IPlanGate _planGate;
     private readonly IClock _clock;
     private readonly IUnitOfWork _uow;
 
@@ -134,6 +135,7 @@ public sealed class SyncBankAccountCommandHandler : IRequestHandler<SyncBankAcco
         IBankAccountRepository accounts,
         IBankTransactionRepository transactions,
         ITenantContext tenantContext,
+        IPlanGate planGate,
         IClock clock,
         IUnitOfWork uow)
     {
@@ -141,6 +143,7 @@ public sealed class SyncBankAccountCommandHandler : IRequestHandler<SyncBankAcco
         _accounts = accounts;
         _transactions = transactions;
         _tenantContext = tenantContext;
+        _planGate = planGate;
         _clock = clock;
         _uow = uow;
     }
@@ -149,6 +152,10 @@ public sealed class SyncBankAccountCommandHandler : IRequestHandler<SyncBankAcco
     {
         if (!_tenantContext.HasTenant)
             return Result.Failure(ApplicationErrors.Common.TenantRequired);
+
+        var gate = await _planGate.EnsureActiveAsync(cancellationToken);
+        if (gate.IsFailure)
+            return gate;
 
         var account = await _accounts.GetByIdAsync(
             BankAccountId.From(request.BankAccountId),
@@ -199,6 +206,7 @@ public sealed class SyncBankConnectionCommandHandler
     private readonly IBankTransactionRepository _transactions;
     private readonly IBankConnectionRepository _connections;
     private readonly ITenantContext _tenantContext;
+    private readonly IPlanGate _planGate;
     private readonly IClock _clock;
     private readonly IUnitOfWork _uow;
 
@@ -208,6 +216,7 @@ public sealed class SyncBankConnectionCommandHandler
         IBankTransactionRepository transactions,
         IBankConnectionRepository connections,
         ITenantContext tenantContext,
+        IPlanGate planGate,
         IClock clock,
         IUnitOfWork uow)
     {
@@ -216,12 +225,19 @@ public sealed class SyncBankConnectionCommandHandler
         _transactions = transactions;
         _connections = connections;
         _tenantContext = tenantContext;
+        _planGate = planGate;
         _clock = clock;
         _uow = uow;
     }
 
-    public Task<Result> Handle(SyncBankConnectionCommand request, CancellationToken cancellationToken) =>
-        SyncAsync(request.ConnectionId, cancellationToken);
+    public async Task<Result> Handle(SyncBankConnectionCommand request, CancellationToken cancellationToken)
+    {
+        var gate = await _planGate.EnsureActiveAsync(cancellationToken);
+        if (gate.IsFailure)
+            return gate;
+
+        return await SyncAsync(request.ConnectionId, cancellationToken);
+    }
 
     public Task<Result> Handle(SystemSyncBankConnectionCommand request, CancellationToken cancellationToken) =>
         SyncAsync(request.ConnectionId, cancellationToken);
