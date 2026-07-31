@@ -115,3 +115,48 @@ public sealed class OllamaChatResponse
     [JsonPropertyName("done")]
     public bool Done { get; set; }
 }
+
+public sealed class OpenAiChatCompletionRequest
+{
+    [JsonPropertyName("model")]
+    public string? Model { get; set; }
+
+    [JsonPropertyName("messages")]
+    public List<OpenAiChatMessageDto> Messages { get; set; } = [];
+
+    [JsonPropertyName("stream")]
+    public bool Stream { get; set; }
+
+    [JsonPropertyName("temperature")]
+    public float? Temperature { get; set; }
+
+    [JsonPropertyName("max_tokens")]
+    public int? MaxTokens { get; set; }
+}
+
+public sealed class OpenAiChatMessageDto
+{
+    [JsonPropertyName("role")]
+    public string Role { get; set; } = "user";
+
+    [JsonPropertyName("content")]
+    public string Content { get; set; } = string.Empty;
+}
+
+public sealed class OpenAiChatCompletionResponse
+{
+    [JsonPropertyName("choices")]
+    public List<OpenAiChatChoiceDto>? Choices { get; set; }
+}
+
+public sealed class OpenAiChatChoiceDto
+{
+    [JsonPropertyName("message")]
+    public OpenAiChatMessageDto? Message { get; set; }
+
+    [JsonPropertyName("delta")]
+    public OpenAiChatMessageDto? Delta { get; set; }
+
+    [JsonPropertyName("finish_reason")]
+    public string? FinishReason { get; set; }
+}

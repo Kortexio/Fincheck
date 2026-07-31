@@ -490,24 +490,18 @@ public sealed class DemoAiInsightGenerator : IAiInsightGenerator
 
 public sealed class OllamaInsightGenerator : IAiInsightGenerator
 {
-    private readonly HttpClient _http;
-    private readonly AiOptions _options;
+    private readonly ILlmCompletionClient _llm;
     private readonly DemoAiInsightGenerator _fallback;
     private readonly ILogger<OllamaInsightGenerator> _logger;
 
     public OllamaInsightGenerator(
-        HttpClient http,
-        IOptions<AiOptions> options,
+        ILlmCompletionClient llm,
         DemoAiInsightGenerator fallback,
         ILogger<OllamaInsightGenerator> logger)
     {
-        _http = http;
-        _options = options.Value;
+        _llm = llm;
         _fallback = fallback;
         _logger = logger;
-        if (!string.IsNullOrWhiteSpace(_options.BaseUrl))
-            _http.BaseAddress = new Uri(_options.BaseUrl.TrimEnd('/') + "/");
-        _http.Timeout = TimeSpan.FromSeconds(Math.Max(5, _options.TimeoutSeconds));
     }
 
     public async Task<FinancialBriefing> GenerateWeeklyBriefingAsync(TenantId tenantId, CancellationToken ct = default)
@@ -838,23 +832,8 @@ public sealed class OllamaInsightGenerator : IAiInsightGenerator
         return trimmed[start..(end + 1)];
     }
 
-    private async Task<string> GenerateTextAsync(string prompt, CancellationToken ct)
-    {
-        var payload = new
-        {
-            model = _options.Model,
-            prompt,
-            stream = false
-        };
-
-        using var response = await _http.PostAsJsonAsync("api/generate", payload, ct);
-        response.EnsureSuccessStatusCode();
-        await using var stream = await response.Content.ReadAsStreamAsync(ct);
-        using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
-        return doc.RootElement.TryGetProperty("response", out var r)
-            ? r.GetString() ?? string.Empty
-            : string.Empty;
-    }
+    private Task<string> GenerateTextAsync(string prompt, CancellationToken ct) =>
+        _llm.CompleteAsync(prompt, ct);
 }
 
 public sealed class DemoCategorizer : ICategorizer
@@ -920,24 +899,18 @@ public sealed class DemoCategorizer : ICategorizer
 
 public sealed class OllamaCategorizer : ICategorizer
 {
-    private readonly HttpClient _http;
-    private readonly AiOptions _options;
+    private readonly ILlmCompletionClient _llm;
     private readonly DemoCategorizer _fallback;
     private readonly ILogger<OllamaCategorizer> _logger;
 
     public OllamaCategorizer(
-        HttpClient http,
-        IOptions<AiOptions> options,
+        ILlmCompletionClient llm,
         DemoCategorizer fallback,
         ILogger<OllamaCategorizer> logger)
     {
-        _http = http;
-        _options = options.Value;
+        _llm = llm;
         _fallback = fallback;
         _logger = logger;
-        if (!string.IsNullOrWhiteSpace(_options.BaseUrl))
-            _http.BaseAddress = new Uri(_options.BaseUrl.TrimEnd('/') + "/");
-        _http.Timeout = TimeSpan.FromSeconds(Math.Max(5, _options.TimeoutSeconds));
     }
 
     public async Task<CategorySuggestion> CategorizeAsync(
@@ -952,7 +925,7 @@ public sealed class OllamaCategorizer : ICategorizer
                 $"Classify this bank transaction into a short category name (one or two words). " +
                 $"Description: \"{description}\". Amount: {amount} {currency}. " +
                 "Reply with only the category name.";
-            var text = await GenerateTextAsync(prompt, ct);
+            var text = await _llm.CompleteAsync(prompt, ct);
             var name = text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .FirstOrDefault();
             if (string.IsNullOrWhiteSpace(name) || name.Length > 64)
@@ -962,26 +935,8 @@ public sealed class OllamaCategorizer : ICategorizer
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Ollama categorize failed; using demo fallback.");
+            _logger.LogWarning(ex, "LLM categorize failed; using demo fallback.");
             return await _fallback.CategorizeAsync(description, amount, currency, ct);
         }
-    }
-
-    private async Task<string> GenerateTextAsync(string prompt, CancellationToken ct)
-    {
-        var payload = new
-        {
-            model = _options.Model,
-            prompt,
-            stream = false
-        };
-
-        using var response = await _http.PostAsJsonAsync("api/generate", payload, ct);
-        response.EnsureSuccessStatusCode();
-        await using var stream = await response.Content.ReadAsStreamAsync(ct);
-        using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
-        return doc.RootElement.TryGetProperty("response", out var r)
-            ? r.GetString() ?? string.Empty
-            : string.Empty;
     }
 }

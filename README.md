@@ -102,9 +102,9 @@ Configure user-secrets (`dotnet user-secrets set ... --project src/Fincheck.Web`
 | `Email:Password` | Password / app password IMAP |
 | `Email:SmtpHost` | Host SMTP |
 | `Email:UseDemo` | `false` para email real |
-| `Ai:BaseUrl` | URL do servidor Ollama |
+| `Ai:BaseUrl` | URL OpenAI-compatible (Ollama `/v1`, vLLM, …) sem ContextMemory |
 | `Ai:Model` | Nome do modelo (ex. `bonsai27b-server:latest`) |
-| `Ai:UseDemo` | `false` para Insights/Categorizer via Ollama |
+| `Ai:UseDemo` | `false` para Insights/Categorizer via LLM |
 | `Ai:TimeoutSeconds` | Timeout HTTP para a IA |
 
 Providers externos ficam em modo demo por defeito (`Integrations:UseDemoProviders=true`). A IA é controlada à parte por `Ai:UseDemo`.
@@ -122,9 +122,9 @@ O chat financeiro e a memória de insights usam o gateway ContextMemory (padrão
 }
 ```
 
-- Com `ApiKey` preenchida: chat via `POST /api/chat` + query à wiki do tenant; cada conversa tem `sessionId` em `localStorage`.
+- Com `ApiKey` preenchida: chat via `POST /v1/chat/completions` + query à wiki do tenant; cada conversa tem `sessionId` em `localStorage`.
 - Insights gravados na BD são também upsert à wiki (`sourceId=tenant-{tenantId}`).
-- Sem `ApiKey`: chat continua em demo/Ollama (`Ai:*`).
+- Sem `ApiKey`: chat continua em demo/LLM directo OpenAI-compatible (`Ai:*`).
 
 Docker: `CONTEXT_MEMORY_BASE_URL`, `CONTEXT_MEMORY_APP_ID`, `CONTEXT_MEMORY_API_KEY`.
 

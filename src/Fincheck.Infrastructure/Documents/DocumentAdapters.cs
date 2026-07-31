@@ -192,24 +192,18 @@ public sealed class DemoDocumentParser : IDocumentParser
 
 public sealed class OllamaDocumentParser : IDocumentParser
 {
-    private readonly HttpClient _http;
-    private readonly AiOptions _options;
+    private readonly ILlmCompletionClient _llm;
     private readonly DemoDocumentParser _fallback;
     private readonly ILogger<OllamaDocumentParser> _logger;
 
     public OllamaDocumentParser(
-        HttpClient http,
-        IOptions<AiOptions> options,
+        ILlmCompletionClient llm,
         DemoDocumentParser fallback,
         ILogger<OllamaDocumentParser> logger)
     {
-        _http = http;
-        _options = options.Value;
+        _llm = llm;
         _fallback = fallback;
         _logger = logger;
-        if (!string.IsNullOrWhiteSpace(_options.BaseUrl))
-            _http.BaseAddress = new Uri(_options.BaseUrl.TrimEnd('/') + "/");
-        _http.Timeout = TimeSpan.FromSeconds(Math.Max(5, _options.TimeoutSeconds));
     }
 
     public async Task<ExtractedInvoice> ParseAsync(string pdfText, CancellationToken ct = default)
@@ -224,20 +218,17 @@ public sealed class OllamaDocumentParser : IDocumentParser
                 Text:
                 """ + pdfText[..Math.Min(pdfText.Length, 6000)];
 
-            var payload = new { model = _options.Model, prompt, stream = false, format = "json" };
-            using var response = await _http.PostAsJsonAsync("api/generate", payload, ct);
-            response.EnsureSuccessStatusCode();
-
-            await using var stream = await response.Content.ReadAsStreamAsync(ct);
-            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
-            var raw = doc.RootElement.TryGetProperty("response", out var r)
-                ? r.GetString() ?? string.Empty
-                : string.Empty;
+            var raw = await _llm.CompleteAsync(prompt, ct);
 
             if (string.IsNullOrWhiteSpace(raw))
                 return await _fallback.ParseAsync(pdfText, ct);
 
-            using var parsed = JsonDocument.Parse(raw);
+            var jsonStart = raw.IndexOf('{');
+            var jsonEnd = raw.LastIndexOf('}');
+            if (jsonStart < 0 || jsonEnd <= jsonStart)
+                return await _fallback.ParseAsync(pdfText, ct);
+
+            using var parsed = JsonDocument.Parse(raw[jsonStart..(jsonEnd + 1)]);
             var root = parsed.RootElement;
 
             var supplier = root.TryGetProperty("supplierName", out var sn) ? sn.GetString() ?? "Unknown Supplier" : "Unknown Supplier";
@@ -270,7 +261,7 @@ public sealed class OllamaDocumentParser : IDocumentParser
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Ollama document parse failed; using demo parser.");
+            _logger.LogWarning(ex, "LLM document parse failed; using demo parser.");
             return await _fallback.ParseAsync(pdfText, ct);
         }
     }

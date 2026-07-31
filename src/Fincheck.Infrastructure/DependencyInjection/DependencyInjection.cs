@@ -202,9 +202,10 @@ public static class DependencyInjection
         // Resolve by credentials/keys (not only global Integrations:UseDemoProviders).
         // ApplicationId present → real Enable Banking unless EnableBanking:UseDemo is true.
         var demoBank = bankOptions.UseDemo || string.IsNullOrWhiteSpace(bankOptions.ApplicationId);
-        // AI is controlled by Ai:UseDemo so a remote Ollama server can be used while other adapters stay in demo.
+        // AI: prefer ContextMemory for all LLM work; direct Ollama only when CM is absent.
         var demoAi = aiOptions.UseDemo;
-        var useContextMemoryChat = cmOptions.IsConfigured;
+        var useContextMemory = cmOptions.IsConfigured;
+        var useLlm = useContextMemory || !demoAi;
         var demoMollie = mollieOptions.UseDemo || string.IsNullOrWhiteSpace(mollieOptions.ApiKey);
         var demoFx = fxOptions.UseDemo;
         var provider = emailOptions.Provider?.Trim() ?? "Demo";
@@ -231,10 +232,10 @@ public static class DependencyInjection
         RejectSilentDemo(allowDemoFallback, emailOptions.UseDemo, demoEmail, "Email");
         RejectSilentDemo(allowDemoFallback, fxOptions.UseDemo, demoFx, "Fx");
         RejectSilentDemo(allowDemoFallback, pushOptions.UseDemo, demoPush, "Push");
-        if (!allowDemoFallback && !aiOptions.UseDemo && string.IsNullOrWhiteSpace(aiOptions.BaseUrl) && !useContextMemoryChat)
+        if (!allowDemoFallback && !aiOptions.UseDemo && string.IsNullOrWhiteSpace(aiOptions.BaseUrl) && !useContextMemory)
         {
             throw new InvalidOperationException(
-                "Ai:UseDemo=false sem Ai:BaseUrl (e sem ContextMemory). Configure Ollama/CM ou AllowDemoFallback=true.");
+                "Ai:UseDemo=false sem Ai:BaseUrl (e sem ContextMemory). Configure ContextMemory/Ollama ou AllowDemoFallback=true.");
         }
 
         services.AddScoped<DemoBankAggregator>();
@@ -246,23 +247,41 @@ public static class DependencyInjection
         services.AddScoped<DemoCategorizer>();
         services.AddScoped<DemoFinancialChat>();
         services.AddScoped<PassthroughInsightNarrator>();
-        if (demoAi)
+
+        if (useContextMemory)
+        {
+            services.AddHttpClient<OpenAiCompatibleLlmClient>((sp, client) =>
+            {
+                var opts = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<ContextMemoryOptions>>().Value;
+                if (!string.IsNullOrWhiteSpace(opts.BaseUrl))
+                    client.BaseAddress = new Uri(opts.BaseUrl.TrimEnd('/') + "/");
+                client.Timeout = TimeSpan.FromSeconds(Math.Max(60, aiOptions.TimeoutSeconds));
+            });
+            services.AddScoped<ILlmCompletionClient>(sp => sp.GetRequiredService<OpenAiCompatibleLlmClient>());
+        }
+        else if (useLlm)
+        {
+            services.AddHttpClient<OpenAiCompatibleLlmClient>();
+            services.AddScoped<ILlmCompletionClient>(sp => sp.GetRequiredService<OpenAiCompatibleLlmClient>());
+        }
+
+        if (useLlm)
+        {
+            services.AddScoped<OllamaInsightGenerator>();
+            services.AddScoped<IAiInsightGenerator>(sp => sp.GetRequiredService<OllamaInsightGenerator>());
+            services.AddScoped<OllamaCategorizer>();
+            services.AddScoped<ICategorizer>(sp => sp.GetRequiredService<OllamaCategorizer>());
+            services.AddScoped<OllamaInsightNarrator>();
+            services.AddScoped<IInsightNarrator>(sp => sp.GetRequiredService<OllamaInsightNarrator>());
+        }
+        else
         {
             services.AddScoped<IAiInsightGenerator>(sp => sp.GetRequiredService<DemoAiInsightGenerator>());
             services.AddScoped<ICategorizer>(sp => sp.GetRequiredService<DemoCategorizer>());
             services.AddScoped<IInsightNarrator>(sp => sp.GetRequiredService<PassthroughInsightNarrator>());
         }
-        else
-        {
-            services.AddHttpClient<OllamaInsightGenerator>();
-            services.AddScoped<IAiInsightGenerator>(sp => sp.GetRequiredService<OllamaInsightGenerator>());
-            services.AddHttpClient<OllamaCategorizer>();
-            services.AddScoped<ICategorizer>(sp => sp.GetRequiredService<OllamaCategorizer>());
-            services.AddHttpClient<OllamaInsightNarrator>();
-            services.AddScoped<IInsightNarrator>(sp => sp.GetRequiredService<OllamaInsightNarrator>());
-        }
 
-        if (useContextMemoryChat)
+        if (useContextMemory)
         {
             services.AddHttpClient<ContextMemoryFinancialChat>((sp, client) =>
             {
@@ -273,14 +292,14 @@ public static class DependencyInjection
             });
             services.AddScoped<IFinancialChat>(sp => sp.GetRequiredService<ContextMemoryFinancialChat>());
         }
-        else if (demoAi)
+        else if (useLlm)
         {
-            services.AddScoped<IFinancialChat>(sp => sp.GetRequiredService<DemoFinancialChat>());
+            services.AddScoped<OllamaFinancialChat>();
+            services.AddScoped<IFinancialChat>(sp => sp.GetRequiredService<OllamaFinancialChat>());
         }
         else
         {
-            services.AddHttpClient<OllamaFinancialChat>();
-            services.AddScoped<IFinancialChat>(sp => sp.GetRequiredService<OllamaFinancialChat>());
+            services.AddScoped<IFinancialChat>(sp => sp.GetRequiredService<DemoFinancialChat>());
         }
 
         services.AddSingleton<DemoFxRateProvider>();
@@ -317,17 +336,17 @@ public static class DependencyInjection
         services.AddScoped<IPdfTextExtractor, PdfTextExtractor>();
         services.AddScoped<DemoDocumentParser>();
         services.AddScoped<DemoBankStatementParser>();
-        if (demoAi)
+        if (useLlm)
         {
-            services.AddScoped<IDocumentParser>(sp => sp.GetRequiredService<DemoDocumentParser>());
-            services.AddScoped<IBankStatementParser>(sp => sp.GetRequiredService<DemoBankStatementParser>());
+            services.AddScoped<OllamaDocumentParser>();
+            services.AddScoped<IDocumentParser>(sp => sp.GetRequiredService<OllamaDocumentParser>());
+            services.AddScoped<OllamaBankStatementParser>();
+            services.AddScoped<IBankStatementParser>(sp => sp.GetRequiredService<OllamaBankStatementParser>());
         }
         else
         {
-            services.AddHttpClient<OllamaDocumentParser>();
-            services.AddScoped<IDocumentParser>(sp => sp.GetRequiredService<OllamaDocumentParser>());
-            services.AddHttpClient<OllamaBankStatementParser>();
-            services.AddScoped<IBankStatementParser>(sp => sp.GetRequiredService<OllamaBankStatementParser>());
+            services.AddScoped<IDocumentParser>(sp => sp.GetRequiredService<DemoDocumentParser>());
+            services.AddScoped<IBankStatementParser>(sp => sp.GetRequiredService<DemoBankStatementParser>());
         }
         services.AddScoped<IDocumentNormalizer, DocumentNormalizer>();
         services.AddScoped<IReviewQueue, ReviewQueue>();

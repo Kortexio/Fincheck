@@ -12,12 +12,12 @@ using Microsoft.Extensions.Options;
 
 namespace Fincheck.Infrastructure.ContextMemory;
 
-/// <summary>Financial chat via ContextMemory POST /api/chat (session memory + wiki tools).</summary>
+/// <summary>Financial chat via OpenAI-compatible <c>/v1/chat/completions</c> (CM session memory + wiki).</summary>
 public sealed class ContextMemoryFinancialChat : IFinancialChat
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
         PropertyNameCaseInsensitive = true,
         DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
     };
@@ -93,23 +93,18 @@ public sealed class ContextMemoryFinancialChat : IFinancialChat
                 system.AppendLine(wikiSnippets);
             }
 
-            var body = new OllamaChatRequest
+            var body = new OpenAiChatCompletionRequest
             {
                 Model = string.IsNullOrWhiteSpace(_aiOptions.Model) ? null : _aiOptions.Model,
                 Stream = false,
-                Think = false,
-                Options = new OllamaChatOptions
-                {
-                    NumCtx = _options.NumCtx > 0 ? _options.NumCtx : 32768
-                },
                 Messages =
                 [
-                    new OllamaChatMessage { Role = "system", Content = system.ToString() },
-                    new OllamaChatMessage { Role = "user", Content = question }
+                    new OpenAiChatMessageDto { Role = "system", Content = system.ToString() },
+                    new OpenAiChatMessageDto { Role = "user", Content = question }
                 ]
             };
 
-            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/chat");
+            using var request = new HttpRequestMessage(HttpMethod.Post, "v1/chat/completions");
             request.Headers.TryAddWithoutValidation("X-App-Id", _options.AppId);
             request.Headers.TryAddWithoutValidation("X-User-Id", effectiveUser);
             request.Headers.TryAddWithoutValidation("X-Session-Id", effectiveSession);
@@ -122,7 +117,7 @@ public sealed class ContextMemoryFinancialChat : IFinancialChat
             using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
             var raw = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
-                throw new HttpRequestException($"ContextMemory chat returned {(int)response.StatusCode}: {raw}");
+                throw new HttpRequestException($"LLM chat returned {(int)response.StatusCode}: {raw}");
 
             var resolvedSession = effectiveSession;
             if (response.Headers.TryGetValues("X-Session-Id", out var sessionValues))
@@ -132,7 +127,7 @@ public sealed class ContextMemoryFinancialChat : IFinancialChat
                     resolvedSession = fromHeader.Trim();
             }
 
-            var answer = ParseChatAnswer(raw);
+            var answer = OpenAiChatParsing.ExtractAssistantContent(raw);
             if (string.IsNullOrWhiteSpace(answer))
                 return await _fallback.AskAsync(tenantId, question, resolvedSession, userId, ct).ConfigureAwait(false);
 
@@ -152,46 +147,5 @@ public sealed class ContextMemoryFinancialChat : IFinancialChat
         if (!string.IsNullOrWhiteSpace(_options.UserId))
             return $"{tenantId.Value:N}:{_options.UserId.Trim()}";
         return $"tenant-{tenantId.Value:N}";
-    }
-
-    private static string ParseChatAnswer(string raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw))
-            return string.Empty;
-
-        try
-        {
-            using var doc = JsonDocument.Parse(raw);
-            var root = doc.RootElement;
-            if (root.TryGetProperty("message", out var message) &&
-                message.TryGetProperty("content", out var content))
-                return content.GetString() ?? string.Empty;
-            if (root.TryGetProperty("response", out var response))
-                return response.GetString() ?? string.Empty;
-        }
-        catch (JsonException)
-        {
-            // NDJSON stream fallback: concatenate message.content chunks
-            var sb = new StringBuilder();
-            foreach (var line in raw.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            {
-                try
-                {
-                    var chunk = JsonSerializer.Deserialize<OllamaChatResponse>(line, JsonOptions);
-                    if (!string.IsNullOrEmpty(chunk?.Message?.Content))
-                        sb.Append(chunk.Message.Content);
-                    else if (!string.IsNullOrEmpty(chunk?.Response))
-                        sb.Append(chunk.Response);
-                }
-                catch (JsonException)
-                {
-                    // ignore malformed lines
-                }
-            }
-            if (sb.Length > 0)
-                return sb.ToString();
-        }
-
-            return string.Empty;
     }
 }

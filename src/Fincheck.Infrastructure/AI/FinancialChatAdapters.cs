@@ -93,8 +93,7 @@ public sealed class DemoFinancialChat : IFinancialChat
 
 public sealed class OllamaFinancialChat : IFinancialChat
 {
-    private readonly HttpClient _http;
-    private readonly AiOptions _options;
+    private readonly ILlmCompletionClient _llm;
     private readonly DemoFinancialChat _fallback;
     private readonly IBankAccountRepository _accounts;
     private readonly IBankTransactionRepository _transactions;
@@ -102,24 +101,19 @@ public sealed class OllamaFinancialChat : IFinancialChat
     private readonly ILogger<OllamaFinancialChat> _logger;
 
     public OllamaFinancialChat(
-        HttpClient http,
-        IOptions<AiOptions> options,
+        ILlmCompletionClient llm,
         DemoFinancialChat fallback,
         IBankAccountRepository accounts,
         IBankTransactionRepository transactions,
         IInvoiceRepository invoices,
         ILogger<OllamaFinancialChat> logger)
     {
-        _http = http;
-        _options = options.Value;
+        _llm = llm;
         _fallback = fallback;
         _accounts = accounts;
         _transactions = transactions;
         _invoices = invoices;
         _logger = logger;
-        if (!string.IsNullOrWhiteSpace(_options.BaseUrl))
-            _http.BaseAddress = new Uri(_options.BaseUrl.TrimEnd('/') + "/");
-        _http.Timeout = TimeSpan.FromSeconds(Math.Max(5, _options.TimeoutSeconds));
     }
 
     public async Task<FinancialChatReply> AskAsync(
@@ -145,7 +139,7 @@ public sealed class OllamaFinancialChat : IFinancialChat
                 .Append("Answer:")
                 .ToString();
 
-            var text = await GenerateTextAsync(prompt, ct);
+            var text = await _llm.CompleteAsync(prompt, ct);
             if (string.IsNullOrWhiteSpace(text))
                 return await _fallback.AskAsync(tenantId, question, effectiveSession, userId, ct);
 
@@ -153,7 +147,7 @@ public sealed class OllamaFinancialChat : IFinancialChat
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Ollama financial chat failed; using demo router.");
+            _logger.LogWarning(ex, "LLM financial chat failed; using demo router.");
             return await _fallback.AskAsync(tenantId, question, effectiveSession, userId, ct);
         }
     }
@@ -170,17 +164,5 @@ public sealed class OllamaFinancialChat : IFinancialChat
         sb.AppendLine($"30d net: {txs.Sum(t => t.Amount.Amount):0.00} across {txs.Count} txs");
         sb.AppendLine($"Pending invoices: {pending.Count}");
         return sb.ToString();
-    }
-
-    private async Task<string> GenerateTextAsync(string prompt, CancellationToken ct)
-    {
-        var payload = new { model = _options.Model, prompt, stream = false };
-        using var response = await _http.PostAsJsonAsync("api/generate", payload, ct);
-        response.EnsureSuccessStatusCode();
-        await using var stream = await response.Content.ReadAsStreamAsync(ct);
-        using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
-        return doc.RootElement.TryGetProperty("response", out var r)
-            ? r.GetString() ?? string.Empty
-            : string.Empty;
     }
 }

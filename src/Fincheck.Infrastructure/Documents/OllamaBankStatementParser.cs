@@ -1,12 +1,9 @@
 using System.Globalization;
-using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Fincheck.Application.Abstractions.Models;
 using Fincheck.Application.Abstractions.Ports;
-using Fincheck.Infrastructure.Options;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 namespace Fincheck.Infrastructure.Documents;
 
@@ -15,24 +12,18 @@ public sealed class OllamaBankStatementParser : IBankStatementParser
     private const int ChunkSize = 9000;
     private const int ChunkOverlap = 400;
 
-    private readonly HttpClient _http;
-    private readonly AiOptions _options;
+    private readonly ILlmCompletionClient _llm;
     private readonly DemoBankStatementParser _fallback;
     private readonly ILogger<OllamaBankStatementParser> _logger;
 
     public OllamaBankStatementParser(
-        HttpClient http,
-        IOptions<AiOptions> options,
+        ILlmCompletionClient llm,
         DemoBankStatementParser fallback,
         ILogger<OllamaBankStatementParser> logger)
     {
-        _http = http;
-        _options = options.Value;
+        _llm = llm;
         _fallback = fallback;
         _logger = logger;
-        if (!string.IsNullOrWhiteSpace(_options.BaseUrl))
-            _http.BaseAddress = new Uri(_options.BaseUrl.TrimEnd('/') + "/");
-        _http.Timeout = TimeSpan.FromSeconds(Math.Max(60, _options.TimeoutSeconds * 2));
     }
 
     public async Task<ExtractedBankStatement> ParseAsync(string pdfText, CancellationToken ct = default)
@@ -50,7 +41,7 @@ public sealed class OllamaBankStatementParser : IBankStatementParser
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Ollama bank statement parse failed; using heuristic only.");
+            _logger.LogWarning(ex, "LLM bank statement parse failed; using heuristic only.");
         }
 
         return MergeResults(heuristic, modelPartial, bank);
@@ -224,15 +215,7 @@ public sealed class OllamaBankStatementParser : IBankStatementParser
         CancellationToken ct)
     {
         var prompt = BuildPrompt(chunk, isFirstChunk, bank, knownIban);
-        var payload = new { model = _options.Model, prompt, stream = false, format = "json" };
-        using var response = await _http.PostAsJsonAsync("api/generate", payload, ct);
-        response.EnsureSuccessStatusCode();
-
-        await using var stream = await response.Content.ReadAsStreamAsync(ct);
-        using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
-        var raw = doc.RootElement.TryGetProperty("response", out var r)
-            ? r.GetString() ?? string.Empty
-            : string.Empty;
+        var raw = await _llm.CompleteAsync(prompt, ct);
 
         if (string.IsNullOrWhiteSpace(raw))
             return null;

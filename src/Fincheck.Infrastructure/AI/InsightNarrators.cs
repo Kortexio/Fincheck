@@ -1,10 +1,7 @@
-using System.Net.Http.Json;
 using System.Text.Json;
 using Fincheck.Application.Abstractions.Ports;
 using Fincheck.Domain.Enums;
-using Fincheck.Infrastructure.Options;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 namespace Fincheck.Infrastructure.AI;
 
@@ -21,21 +18,15 @@ public sealed class PassthroughInsightNarrator : IInsightNarrator
 
 public sealed class OllamaInsightNarrator : IInsightNarrator
 {
-    private readonly HttpClient _http;
-    private readonly AiOptions _options;
+    private readonly ILlmCompletionClient _llm;
     private readonly ILogger<OllamaInsightNarrator> _logger;
 
     public OllamaInsightNarrator(
-        HttpClient http,
-        IOptions<AiOptions> options,
+        ILlmCompletionClient llm,
         ILogger<OllamaInsightNarrator> logger)
     {
-        _http = http;
-        _options = options.Value;
+        _llm = llm;
         _logger = logger;
-        if (!string.IsNullOrWhiteSpace(_options.BaseUrl))
-            _http.BaseAddress = new Uri(_options.BaseUrl.TrimEnd('/') + "/");
-        _http.Timeout = TimeSpan.FromSeconds(Math.Max(5, _options.TimeoutSeconds));
     }
 
     public async Task<InsightNarrative?> NarrateAsync(
@@ -53,14 +44,7 @@ public sealed class OllamaInsightNarrator : IInsightNarrator
                 "NÃO inventes números. Responde APENAS JSON: {\"title\":\"...\",\"body\":\"...\"}.\n\n" +
                 factsJson;
 
-            var payload = new { model = _options.Model, prompt, stream = false, format = "json" };
-            using var response = await _http.PostAsJsonAsync("api/generate", payload, ct);
-            response.EnsureSuccessStatusCode();
-            await using var stream = await response.Content.ReadAsStreamAsync(ct);
-            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
-            var raw = doc.RootElement.TryGetProperty("response", out var r)
-                ? r.GetString() ?? string.Empty
-                : string.Empty;
+            var raw = await _llm.CompleteAsync(prompt, ct);
 
             var start = raw.IndexOf('{');
             var end = raw.LastIndexOf('}');
