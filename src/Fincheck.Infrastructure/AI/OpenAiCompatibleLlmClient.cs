@@ -11,7 +11,7 @@ using Microsoft.Extensions.Options;
 namespace Fincheck.Infrastructure.AI;
 
 /// <summary>
-/// OpenAI-compatible completions for ContextMemory, Ollama, or vLLM (<c>POST /v1/chat/completions</c>).
+/// OpenAI-compatible completions for ContextMemory, vLLM, or other OpenAI-compatible hosts (<c>POST /v1/chat/completions</c>).
 /// Uses ContextMemory auth headers when CM is configured; otherwise talks to <see cref="AiOptions.BaseUrl"/>.
 /// </summary>
 public sealed class OpenAiCompatibleLlmClient : ILlmCompletionClient

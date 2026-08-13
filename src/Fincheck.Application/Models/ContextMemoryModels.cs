@@ -71,13 +71,13 @@ public sealed class FinancialChatReply
     public string? SessionId { get; init; }
 }
 
-public sealed class OllamaChatRequest
+public sealed class LegacyNativeChatRequest
 {
     [JsonPropertyName("model")]
     public string? Model { get; set; }
 
     [JsonPropertyName("messages")]
-    public List<OllamaChatMessage> Messages { get; set; } = [];
+    public List<LegacyNativeChatMessage> Messages { get; set; } = [];
 
     [JsonPropertyName("stream")]
     public bool Stream { get; set; }
@@ -86,16 +86,16 @@ public sealed class OllamaChatRequest
     public bool Think { get; set; }
 
     [JsonPropertyName("options")]
-    public OllamaChatOptions? Options { get; set; }
+    public LegacyNativeChatOptions? Options { get; set; }
 }
 
-public sealed class OllamaChatOptions
+public sealed class LegacyNativeChatOptions
 {
     [JsonPropertyName("num_ctx")]
     public int? NumCtx { get; set; }
 }
 
-public sealed class OllamaChatMessage
+public sealed class LegacyNativeChatMessage
 {
     [JsonPropertyName("role")]
     public string Role { get; set; } = "user";
@@ -104,10 +104,10 @@ public sealed class OllamaChatMessage
     public string Content { get; set; } = string.Empty;
 }
 
-public sealed class OllamaChatResponse
+public sealed class LegacyNativeChatResponse
 {
     [JsonPropertyName("message")]
-    public OllamaChatMessage? Message { get; set; }
+    public LegacyNativeChatMessage? Message { get; set; }
 
     [JsonPropertyName("response")]
     public string? Response { get; set; }

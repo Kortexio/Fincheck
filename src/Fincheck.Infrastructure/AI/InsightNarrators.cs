@@ -16,14 +16,14 @@ public sealed class PassthroughInsightNarrator : IInsightNarrator
         Task.FromResult<InsightNarrative?>(new InsightNarrative(fallbackTitle, fallbackBody));
 }
 
-public sealed class OllamaInsightNarrator : IInsightNarrator
+public sealed class LlmInsightNarrator : IInsightNarrator
 {
     private readonly ILlmCompletionClient _llm;
-    private readonly ILogger<OllamaInsightNarrator> _logger;
+    private readonly ILogger<LlmInsightNarrator> _logger;
 
-    public OllamaInsightNarrator(
+    public LlmInsightNarrator(
         ILlmCompletionClient llm,
-        ILogger<OllamaInsightNarrator> logger)
+        ILogger<LlmInsightNarrator> logger)
     {
         _llm = llm;
         _logger = logger;

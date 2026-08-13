@@ -9,6 +9,8 @@
 @inject Fincheck.Application.Abstractions.IAuthorizationService AppAuthorization
 @inject ICurrentUser CurrentUser
 @inject ITenantContext TenantContext
+@inject IJSRuntime Js
+@inject NavigationManager Navigation
 
 <PageTitle>Insights IA</PageTitle>
 
@@ -23,28 +25,32 @@
     <div class="card-body">
         @if (_canGenerate)
         {
-            <div class="d-flex flex-wrap gap-2 mb-3">
-                <button class="btn btn-primary" @onclick="GenerateBriefing" disabled="@_busy">
-                    <i class="bi bi-robot me-1"></i>Briefing
-                </button>
-                <button class="btn btn-outline-primary" @onclick="DetectAnomalies" disabled="@_busy">Anomalias</button>
-                <button class="btn btn-outline-primary" @onclick="AnalyzeExpenses" disabled="@_busy">Despesas</button>
-                <div class="dropdown">
-                    <button class="btn btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" disabled="@_busy">
-                        Mais análises
+            <p class="text-muted small mb-2">Escolha uma análise. O botão seleccionado mostra o progresso enquanto o modelo processa.</p>
+            <div class="fc-insight-actions" role="group" aria-label="Análises disponíveis">
+                @foreach (var action in _actions)
+                {
+                    var isActive = _activeAction == action.Id;
+                    <button type="button"
+                            class="fc-insight-action @(action.Primary ? "fc-insight-action--primary" : null) @(isActive ? "fc-insight-action--busy" : null)"
+                            disabled="@_busy"
+                            aria-busy="@isActive"
+                            @onclick="() => RunNamedAsync(action.Id, action.Run)">
+                        <span class="fc-insight-action__icon" aria-hidden="true">
+                            @if (isActive)
+                            {
+                                <span class="spinner-border spinner-border-sm" role="status"></span>
+                            }
+                            else
+                            {
+                                <i class="bi @action.Icon"></i>
+                            }
+                        </span>
+                        <span class="fc-insight-action__text">
+                            <span class="fc-insight-action__title">@(isActive ? "A analisar…" : action.Title)</span>
+                            <span class="fc-insight-action__hint">@action.Hint</span>
+                        </span>
                     </button>
-                    <ul class="dropdown-menu">
-                        <li><button class="dropdown-item" type="button" @onclick="AnalyzeSuppliers">Fornecedores</button></li>
-                        <li><button class="dropdown-item" type="button" @onclick="DetectRecurring">Recorrentes</button></li>
-                        <li><button class="dropdown-item" type="button" @onclick="DetectInvoiceContracts">Contratos fatura</button></li>
-                        <li><button class="dropdown-item" type="button" @onclick="GenerateRecommendations">Recomendações</button></li>
-                        <li><button class="dropdown-item" type="button" @onclick="AssessRisk">Risco</button></li>
-                        <li><button class="dropdown-item" type="button" @onclick="() => ComparePeriods(false)">MoM</button></li>
-                        <li><button class="dropdown-item" type="button" @onclick="() => ComparePeriods(true)">YoY</button></li>
-                        <li><button class="dropdown-item" type="button" @onclick="DetectSeasonality">Sazonalidade</button></li>
-                        <li><button class="dropdown-item" type="button" @onclick="SuggestNegotiations">Negociações</button></li>
-                    </ul>
-                </div>
+                }
             </div>
         }
         <div class="row g-2 align-items-end">
@@ -105,10 +111,10 @@ else
                     </div>
                 </div>
                 <div class="btn-group btn-group-sm">
-                    <a class="btn btn-outline-secondary"
-                       href="@($"/insights/chat?q={Uri.EscapeDataString($"Explica este insight: {insight.Title}. {insight.Body}")}")">
+                    <button type="button" class="btn btn-outline-secondary"
+                            @onclick="() => OpenChatAsync(insight)">
                         Chat
-                    </a>
+                    </button>
                     @if (_canGenerate && insight.Status == AiInsightStatus.Active)
                     {
                         <button class="btn btn-outline-secondary" @onclick="() => DismissAsync(insight.Id)" disabled="@_busy">
@@ -131,6 +137,7 @@ else
 @code {
     private bool _loading = true;
     private bool _busy;
+    private string? _activeAction;
     private bool _canGenerate;
     private string? _error;
     private string? _success;
@@ -138,8 +145,34 @@ else
     private bool _includeDismissed;
     private IReadOnlyList<InsightDto>? _items;
 
+    private sealed record InsightAction(
+        string Id,
+        string Title,
+        string Hint,
+        string Icon,
+        bool Primary,
+        Func<Task<(bool Ok, string Message)>> Run);
+
+    private List<InsightAction> _actions = [];
+
     protected override async Task OnInitializedAsync()
     {
+        _actions =
+        [
+            new("briefing", "Briefing semanal", "Resumo do período actual", "bi-robot", true, GenerateBriefingCore),
+            new("anomalies", "Anomalias", "Movimentos fora do padrão", "bi-exclamation-triangle", false, DetectAnomaliesCore),
+            new("expenses", "Despesas", "Onde está a sair dinheiro", "bi-pie-chart", false, AnalyzeExpensesCore),
+            new("suppliers", "Fornecedores", "Concentração e padrões", "bi-building", false, AnalyzeSuppliersCore),
+            new("recurring", "Pagamentos recorrentes", "Assinaturas e débitos fixos", "bi-arrow-repeat", false, DetectRecurringCore),
+            new("contracts", "Contratos em fatura", "Recorrência em documentos", "bi-file-earmark-text", false, DetectInvoiceContractsCore),
+            new("recommendations", "Recomendações", "Sugestões práticas", "bi-lightbulb", false, GenerateRecommendationsCore),
+            new("risk", "Risco de insolvência", "Sinais de pressão financeira", "bi-shield-exclamation", false, AssessRiskCore),
+            new("mom", "Comparar mês a mês", "Evolução face ao mês anterior", "bi-calendar-month", false, () => ComparePeriodsCore(false)),
+            new("yoy", "Comparar ano a ano", "Evolução face ao mesmo mês", "bi-calendar3", false, () => ComparePeriodsCore(true)),
+            new("seasonality", "Sazonalidade", "Padrões ao longo do ano", "bi-graph-up", false, DetectSeasonalityCore),
+            new("negotiations", "Negociações", "Oportunidades com fornecedores", "bi-handshake", false, SuggestNegotiationsCore),
+        ];
+
         if (TenantContext.HasTenant && CurrentUser.IsAuthenticated)
         {
             var decision = await AppAuthorization.EvaluateAsync(
@@ -151,6 +184,23 @@ else
         }
 
         await LoadAsync();
+    }
+
+    private async Task OpenChatAsync(InsightDto insight)
+    {
+        var prompt = $"Explica este insight: {insight.Title}. {insight.Body}";
+        try
+        {
+            await Js.InvokeVoidAsync("sessionStorage.setItem", "fincheck.chat.pendingPrompt", prompt);
+        }
+        catch (JSException)
+        {
+        }
+        catch (InvalidOperationException)
+        {
+        }
+
+        Navigation.NavigateTo("/insights/chat");
     }
 
     private async Task LoadAsync()
@@ -168,24 +218,37 @@ else
     private async Task DismissAsync(Guid id)
     {
         _busy = true;
+        _activeAction = "dismiss";
         _error = null;
         _success = null;
-        var result = await Mediator.Send(new DismissInsightCommand(id));
-        if (result.IsFailure)
-            _error = result.Error.ToString();
-        else
+        try
         {
-            _success = "Insight dispensado.";
-            await LoadAsync();
+            var result = await Mediator.Send(new DismissInsightCommand(id));
+            if (result.IsFailure)
+                _error = result.Error.ToString();
+            else
+            {
+                _success = "Insight dispensado.";
+                await LoadAsync();
+            }
         }
-        _busy = false;
+        finally
+        {
+            _busy = false;
+            _activeAction = null;
+        }
     }
 
-    private async Task RunAsync(Func<Task<(bool Ok, string Message)>> action)
+    private async Task RunNamedAsync(string actionId, Func<Task<(bool Ok, string Message)>> action)
     {
+        if (_busy)
+            return;
+
         _busy = true;
+        _activeAction = actionId;
         _error = null;
         _success = null;
+        await InvokeAsync(StateHasChanged);
         try
         {
             var (ok, message) = await action();
@@ -200,74 +263,75 @@ else
         finally
         {
             _busy = false;
+            _activeAction = null;
         }
     }
 
-    private Task GenerateBriefing() => RunAsync(async () =>
+    private async Task<(bool Ok, string Message)> GenerateBriefingCore()
     {
         var result = await Mediator.Send(new GenerateWeeklyBriefingCommand());
         return result.IsFailure ? (false, result.Error.ToString()) : (true, "Briefing semanal gerado.");
-    });
+    }
 
-    private Task DetectAnomalies() => RunAsync(async () =>
+    private async Task<(bool Ok, string Message)> DetectAnomaliesCore()
     {
         var result = await Mediator.Send(new DetectAnomaliesCommand());
         return result.IsFailure ? (false, result.Error.ToString()) : (true, $"{result.Value} anomalia(s) detetada(s).");
-    });
+    }
 
-    private Task AnalyzeExpenses() => RunAsync(async () =>
+    private async Task<(bool Ok, string Message)> AnalyzeExpensesCore()
     {
         var result = await Mediator.Send(new AnalyzeExpensesCommand());
         return result.IsFailure ? (false, result.Error.ToString()) : (true, "Análise de despesas gerada.");
-    });
+    }
 
-    private Task DetectRecurring() => RunAsync(async () =>
+    private async Task<(bool Ok, string Message)> DetectRecurringCore()
     {
         var result = await Mediator.Send(new DetectRecurringPaymentsCommand());
         return result.IsFailure ? (false, result.Error.ToString()) : (true, $"{result.Value} pagamento(s) recorrente(s).");
-    });
+    }
 
-    private Task AnalyzeSuppliers() => RunAsync(async () =>
+    private async Task<(bool Ok, string Message)> AnalyzeSuppliersCore()
     {
         var result = await Mediator.Send(new AnalyzeSupplierExpensesCommand());
         return result.IsFailure ? (false, result.Error.ToString()) : (true, $"{result.Value} insight(s) de fornecedores.");
-    });
+    }
 
-    private Task DetectInvoiceContracts() => RunAsync(async () =>
+    private async Task<(bool Ok, string Message)> DetectInvoiceContractsCore()
     {
         var result = await Mediator.Send(new DetectRecurringInvoiceContractsCommand());
         return result.IsFailure ? (false, result.Error.ToString()) : (true, $"{result.Value} contrato(s) recorrente(s).");
-    });
+    }
 
-    private Task GenerateRecommendations() => RunAsync(async () =>
+    private async Task<(bool Ok, string Message)> GenerateRecommendationsCore()
     {
         var result = await Mediator.Send(new GenerateRecommendationsCommand());
         return result.IsFailure ? (false, result.Error.ToString()) : (true, "Recomendações geradas.");
-    });
+    }
 
-    private Task AssessRisk() => RunAsync(async () =>
+    private async Task<(bool Ok, string Message)> AssessRiskCore()
     {
         var result = await Mediator.Send(new AssessInsolvencyRiskCommand());
         return result.IsFailure ? (false, result.Error.ToString()) : (true, "Risco de insolvência avaliado.");
-    });
+    }
 
-    private Task ComparePeriods(bool yoy) => RunAsync(async () =>
+    private async Task<(bool Ok, string Message)> ComparePeriodsCore(bool yoy)
     {
         var result = await Mediator.Send(new ComparePeriodsCommand(yoy));
         return result.IsFailure ? (false, result.Error.ToString()) : (true, yoy ? "Comparação YoY gerada." : "Comparação MoM gerada.");
-    });
+    }
 
-    private Task DetectSeasonality() => RunAsync(async () =>
+    private async Task<(bool Ok, string Message)> DetectSeasonalityCore()
     {
         var result = await Mediator.Send(new DetectSeasonalityCommand());
         return result.IsFailure ? (false, result.Error.ToString()) : (true, "Análise de sazonalidade gerada.");
-    });
+    }
 
-    private Task SuggestNegotiations() => RunAsync(async () =>
+    private async Task<(bool Ok, string Message)> SuggestNegotiationsCore()
     {
         var result = await Mediator.Send(new GenerateNegotiationSuggestionsCommand());
         return result.IsFailure ? (false, result.Error.ToString()) : (true, $"{result.Value} sugestão(ões) de negociação.");
-    });
+    }
 
     private static string BadgeClass(AiInsightType type) => type switch
     {

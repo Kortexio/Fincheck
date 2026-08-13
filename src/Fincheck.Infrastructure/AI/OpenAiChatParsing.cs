@@ -36,10 +36,10 @@ internal static class OpenAiChatParsing
                     return ExtractContentElement(deltaContent);
             }
 
-            // Legacy Ollama
-            if (root.TryGetProperty("message", out var ollamaMessage)
-                && ollamaMessage.TryGetProperty("content", out var ollamaContent))
-                return ollamaContent.GetString() ?? string.Empty;
+            // Legacy non-OpenAI envelope
+            if (root.TryGetProperty("message", out var nativeMessage)
+                && nativeMessage.TryGetProperty("content", out var nativeContent))
+                return nativeContent.GetString() ?? string.Empty;
             if (root.TryGetProperty("response", out var response))
                 return response.GetString() ?? string.Empty;
         }
@@ -68,7 +68,7 @@ internal static class OpenAiChatParsing
                 {
                     try
                     {
-                        var legacy = JsonSerializer.Deserialize<OllamaChatResponse>(payload, JsonOptions);
+                        var legacy = JsonSerializer.Deserialize<LegacyNativeChatResponse>(payload, JsonOptions);
                         if (!string.IsNullOrEmpty(legacy?.Message?.Content))
                             sb.Append(legacy.Message.Content);
                         else if (!string.IsNullOrEmpty(legacy?.Response))

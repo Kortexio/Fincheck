@@ -1,6 +1,12 @@
 # Fincheck PME
 
-Plataforma SaaS multi-tenant de gestão financeira para PMEs (Clean Architecture, .NET 9, Blazor Server, AdminLTE 4).
+[![.NET](https://img.shields.io/badge/.NET-9-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
+[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL%203.0-blue.svg)](LICENSE)
+[![version](https://img.shields.io/badge/version-0.0.1--beta-orange)](version.txt)
+
+**Multi-tenant SME finance platform** — banking sync, cash flow, invoices, AI insights via optional [ContextMemory](https://github.com/Kortexio/ContextMemory) or direct OpenAI-compatible LLM. Clean Architecture, .NET 9, Blazor Server, AdminLTE 4.
+
+**Contents:** [Run](#como-executar) · [Docker](#docker-rede-partilhada-network-local) · [Secrets](#secrets-não-no-git) · [ContextMemory](#contextmemory-opcional) · [Architecture](#arquitetura) · [License](#licensing)
 
 ## Como executar
 
@@ -28,6 +34,9 @@ docker compose up --build -d
 
 # Keycloak local opcional (offline):
 # docker compose --profile local-keycloak up -d
+
+# ContextMemory opcional (GHCR):
+# docker compose -f docker-compose.yml -f docker-compose.contextmemory.yml up --build -d
 ```
 
 | Serviço | URL |
@@ -102,31 +111,39 @@ Configure user-secrets (`dotnet user-secrets set ... --project src/Fincheck.Web`
 | `Email:Password` | Password / app password IMAP |
 | `Email:SmtpHost` | Host SMTP |
 | `Email:UseDemo` | `false` para email real |
-| `Ai:BaseUrl` | URL OpenAI-compatible (Ollama `/v1`, vLLM, …) sem ContextMemory |
-| `Ai:Model` | Nome do modelo (ex. `bonsai27b-server:latest`) |
+| `Ai:BaseUrl` | Host OpenAI-compatible **sem** `/v1` (ex. `http://localhost:11434` ou vLLM). O cliente chama `POST {BaseUrl}/v1/chat/completions` |
+| `Ai:Model` | Nome do modelo (ex. `qwen3.5:9b`) |
 | `Ai:UseDemo` | `false` para Insights/Categorizer via LLM |
 | `Ai:TimeoutSeconds` | Timeout HTTP para a IA |
 
 Providers externos ficam em modo demo por defeito (`Integrations:UseDemoProviders=true`). A IA é controlada à parte por `Ai:UseDemo`.
 
-### ContextMemory
+### ContextMemory (opcional)
 
-O chat financeiro e a memória de insights usam o gateway ContextMemory (padrão CompanyBrain):
+O chat financeiro e a memória de insights podem usar o gateway [ContextMemory](https://github.com/Kortexio/ContextMemory). Sem gateway, a app fala com o modelo via `Ai:*` (OpenAI-compatible) ou fica em demo.
 
 ```json
 "ContextMemory": {
-  "BaseUrl": "https://context.kortexio.io",
+  "BaseUrl": "http://localhost:5100",
   "AppId": "fincheck",
   "ApiKey": "cm_live_…",
   "NumCtx": 32768
 }
 ```
 
-- Com `ApiKey` preenchida: chat via `POST /v1/chat/completions` + query à wiki do tenant; cada conversa tem `sessionId` em `localStorage`.
+- Com `BaseUrl` + `ApiKey`: chat via `POST /v1/chat/completions` + query à wiki do tenant; cada conversa tem `sessionId` em `localStorage`.
 - Insights gravados na BD são também upsert à wiki (`sourceId=tenant-{tenantId}`).
 - Sem `ApiKey`: chat continua em demo/LLM directo OpenAI-compatible (`Ai:*`).
 
-Docker: `CONTEXT_MEMORY_BASE_URL`, `CONTEXT_MEMORY_APP_ID`, `CONTEXT_MEMORY_API_KEY`.
+Self-host: clone/run [Kortexio/ContextMemory](https://github.com/Kortexio/ContextMemory), ou:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.contextmemory.yml up --build -d
+```
+
+Mais detalhe: [`docs/llm-openai-compatible.md`](docs/llm-openai-compatible.md).
+
+Docker env: `CONTEXT_MEMORY_BASE_URL`, `CONTEXT_MEMORY_APP_ID`, `CONTEXT_MEMORY_API_KEY`.
 
 ### Enable Banking (sandbox)
 
@@ -154,7 +171,7 @@ Endereço por tenant: `invoices+{schema}@{Email:DedicatedInboxDomain}`. Configur
 
 - **Fincheck.Domain** — entidades, value objects, regras puras
 - **Fincheck.Application** — casos de uso (MediatR), ports, DTOs
-- **Fincheck.Infrastructure** — EF Core + Identity, adapters (Enable Banking / demo, Ollama / demo IA, Mollie / demo, email), jobs em background
+- **Fincheck.Infrastructure** — EF Core + Identity, adapters (Enable Banking / demo, OpenAI-compatible LLM / ContextMemory / demo IA, Mollie / demo, email), jobs em background
 - **Fincheck.Web** — Blazor Server + AdminLTE 4 + Minimal APIs
 
 ### Multi-tenant
@@ -166,3 +183,13 @@ Isolamento primário por `TenantId`. Em PostgreSQL, o provisioning cria um schem
 Dashboard · Contas bancárias · Transações · Cash flow · Categorias · Faturas/revisão · Contas a pagar · Insights IA · Alertas · Relatórios · Equipa · Plano e pagamento · Documentos · Definições (RGPD) · Admin tenants
 
 **Nota sobre faturação:** o Fincheck cobra por **pagamento único** via Mollie (sem subscrição recorrente automática nem cobrança silenciosa). Quando o período pago termina e o tenant é suspenso, ações premium (sync bancário, chat financeiro IA) ficam bloqueadas até novo pagamento (ver `IPlanGate`).
+
+---
+
+## Licensing
+
+**AGPL-3.0** for this open-source core (same as [KYC](https://github.com/vitorcastro78/KYC) / [ContextMemory](https://github.com/Kortexio/ContextMemory)). Commercial / hosted offerings: [kortexio.io](https://kortexio.io). See [docs/license-and-support.md](docs/license-and-support.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Discoverability
+
+Suggested GitHub topics: `fintech`, `sme`, `cashflow`, `open-banking`, `csharp`, `dotnet`, `blazor`, `postgresql`, `contextmemory`, `multi-tenant`, `self-hosted`, `agpl`, `open-source`, `mollie`, `pme`.

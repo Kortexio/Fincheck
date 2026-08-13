@@ -91,22 +91,22 @@ public sealed class DemoFinancialChat : IFinancialChat
         needles.Any(n => haystack.Contains(n, StringComparison.Ordinal));
 }
 
-public sealed class OllamaFinancialChat : IFinancialChat
+public sealed class LlmFinancialChat : IFinancialChat
 {
     private readonly ILlmCompletionClient _llm;
     private readonly DemoFinancialChat _fallback;
     private readonly IBankAccountRepository _accounts;
     private readonly IBankTransactionRepository _transactions;
     private readonly IInvoiceRepository _invoices;
-    private readonly ILogger<OllamaFinancialChat> _logger;
+    private readonly ILogger<LlmFinancialChat> _logger;
 
-    public OllamaFinancialChat(
+    public LlmFinancialChat(
         ILlmCompletionClient llm,
         DemoFinancialChat fallback,
         IBankAccountRepository accounts,
         IBankTransactionRepository transactions,
         IInvoiceRepository invoices,
-        ILogger<OllamaFinancialChat> logger)
+        ILogger<LlmFinancialChat> logger)
     {
         _llm = llm;
         _fallback = fallback;

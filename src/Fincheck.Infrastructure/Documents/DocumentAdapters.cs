@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
@@ -190,16 +190,16 @@ public sealed class DemoDocumentParser : IDocumentParser
     }
 }
 
-public sealed class OllamaDocumentParser : IDocumentParser
+public sealed class LlmDocumentParser : IDocumentParser
 {
     private readonly ILlmCompletionClient _llm;
     private readonly DemoDocumentParser _fallback;
-    private readonly ILogger<OllamaDocumentParser> _logger;
+    private readonly ILogger<LlmDocumentParser> _logger;
 
-    public OllamaDocumentParser(
+    public LlmDocumentParser(
         ILlmCompletionClient llm,
         DemoDocumentParser fallback,
-        ILogger<OllamaDocumentParser> logger)
+        ILogger<LlmDocumentParser> logger)
     {
         _llm = llm;
         _fallback = fallback;

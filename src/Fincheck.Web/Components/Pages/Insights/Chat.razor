@@ -28,7 +28,7 @@
 
     <div class="fc-chat__panel">
         <div class="fc-chat__messages" id="fc-chat-messages">
-            @if (_messages.Count == 0)
+            @if (_messages.Count == 0 && !_busy)
             {
                 <div class="text-muted small align-self-center my-auto py-5 text-center">
                     Ainda sem mensagens. Experimente: «Qual é o meu saldo?»
@@ -43,15 +43,36 @@
                         @msg.Text
                     </div>
                 }
+                @if (_busy)
+                {
+                    <div class="fc-chat__bubble fc-chat__bubble--assistant fc-chat__bubble--thinking" aria-live="polite" aria-busy="true">
+                        <div class="fc-chat__meta">Fincheck</div>
+                        <div class="fc-chat__thinking">
+                            <span class="fc-chat__thinking-dot"></span>
+                            <span class="fc-chat__thinking-dot"></span>
+                            <span class="fc-chat__thinking-dot"></span>
+                            <span class="fc-chat__thinking-label">A analisar a sua pergunta…</span>
+                        </div>
+                    </div>
+                }
             }
         </div>
         <div class="fc-chat__composer">
             <input class="form-control" @bind="_question" @bind:event="oninput"
-                   placeholder="Qual é o meu saldo?" disabled="@_busy"
+                   placeholder="@(_busy ? "Aguarde a resposta…" : "Qual é o meu saldo?")"
+                   disabled="@_busy"
                    aria-label="Pergunta"
                    @onkeydown="OnKeyDown" />
             <button class="btn btn-primary" @onclick="AskAsync" disabled="@(_busy || string.IsNullOrWhiteSpace(_question))">
-                Perguntar
+                @if (_busy)
+                {
+                    <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                    <span>A pensar…</span>
+                }
+                else
+                {
+                    <span>Perguntar</span>
+                }
             </button>
         </div>
     </div>
@@ -59,7 +80,9 @@
 
 @code {
     private const string SessionStorageKey = "fincheck.chat.sessionId";
+    private const string PendingPromptKey = "fincheck.chat.pendingPrompt";
 
+    /// <summary>Optional short seed; long prompts must use sessionStorage (see Index → Chat).</summary>
     [SupplyParameterFromQuery(Name = "q")]
     public string? QuestionFromQuery { get; set; }
 
@@ -71,7 +94,8 @@
 
     protected override void OnInitialized()
     {
-        if (!string.IsNullOrWhiteSpace(QuestionFromQuery))
+        // Only accept short query seeds to avoid 414 URI Too Long on reverse proxies / Kestrel.
+        if (!string.IsNullOrWhiteSpace(QuestionFromQuery) && QuestionFromQuery.Length <= 200)
             _question = QuestionFromQuery;
     }
 
@@ -87,10 +111,18 @@
                 _sessionId = stored.Trim();
             else
                 await PersistSessionAsync();
+
+            var pending = await Js.InvokeAsync<string?>("sessionStorage.getItem", PendingPromptKey);
+            if (!string.IsNullOrWhiteSpace(pending))
+            {
+                _question = pending.Trim();
+                await Js.InvokeVoidAsync("sessionStorage.removeItem", PendingPromptKey);
+                StateHasChanged();
+            }
         }
         catch (JSException)
         {
-            // localStorage unavailable (prerender / restricted browser) — keep in-memory session.
+            // Storage unavailable (prerender / restricted browser) — keep in-memory session.
         }
         catch (InvalidOperationException)
         {
@@ -121,21 +153,27 @@
         var q = _question.Trim();
         _messages.Add((true, q));
         _question = string.Empty;
+        await InvokeAsync(StateHasChanged);
 
-        var result = await Mediator.Send(new AskFinancialChatQuery(q, _sessionId));
-        if (result.IsFailure)
-            _error = result.Error.ToString();
-        else
+        try
         {
-            if (!string.IsNullOrWhiteSpace(result.Value.SessionId))
+            var result = await Mediator.Send(new AskFinancialChatQuery(q, _sessionId));
+            if (result.IsFailure)
+                _error = result.Error.ToString();
+            else
             {
-                _sessionId = result.Value.SessionId!;
-                await PersistSessionAsync();
+                if (!string.IsNullOrWhiteSpace(result.Value.SessionId))
+                {
+                    _sessionId = result.Value.SessionId!;
+                    await PersistSessionAsync();
+                }
+                _messages.Add((false, result.Value.Answer));
             }
-            _messages.Add((false, result.Value.Answer));
         }
-
-        _busy = false;
+        finally
+        {
+            _busy = false;
+        }
     }
 
     private async Task PersistSessionAsync()

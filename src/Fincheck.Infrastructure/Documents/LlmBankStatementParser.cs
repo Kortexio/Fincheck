@@ -7,19 +7,19 @@ using Microsoft.Extensions.Logging;
 
 namespace Fincheck.Infrastructure.Documents;
 
-public sealed class OllamaBankStatementParser : IBankStatementParser
+public sealed class LlmBankStatementParser : IBankStatementParser
 {
     private const int ChunkSize = 9000;
     private const int ChunkOverlap = 400;
 
     private readonly ILlmCompletionClient _llm;
     private readonly DemoBankStatementParser _fallback;
-    private readonly ILogger<OllamaBankStatementParser> _logger;
+    private readonly ILogger<LlmBankStatementParser> _logger;
 
-    public OllamaBankStatementParser(
+    public LlmBankStatementParser(
         ILlmCompletionClient llm,
         DemoBankStatementParser fallback,
-        ILogger<OllamaBankStatementParser> logger)
+        ILogger<LlmBankStatementParser> logger)
     {
         _llm = llm;
         _fallback = fallback;

@@ -488,16 +488,16 @@ public sealed class DemoAiInsightGenerator : IAiInsightGenerator
     }
 }
 
-public sealed class OllamaInsightGenerator : IAiInsightGenerator
+public sealed class LlmInsightGenerator : IAiInsightGenerator
 {
     private readonly ILlmCompletionClient _llm;
     private readonly DemoAiInsightGenerator _fallback;
-    private readonly ILogger<OllamaInsightGenerator> _logger;
+    private readonly ILogger<LlmInsightGenerator> _logger;
 
-    public OllamaInsightGenerator(
+    public LlmInsightGenerator(
         ILlmCompletionClient llm,
         DemoAiInsightGenerator fallback,
-        ILogger<OllamaInsightGenerator> logger)
+        ILogger<LlmInsightGenerator> logger)
     {
         _llm = llm;
         _fallback = fallback;
@@ -532,7 +532,7 @@ public sealed class OllamaInsightGenerator : IAiInsightGenerator
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Ollama briefing failed; using heuristic fallback.");
+            _logger.LogWarning(ex, "LLM briefing failed; using heuristic fallback.");
             return baseline;
         }
     }
@@ -566,7 +566,7 @@ public sealed class OllamaInsightGenerator : IAiInsightGenerator
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Ollama expense analysis failed; using heuristic fallback.");
+            _logger.LogWarning(ex, "LLM expense analysis failed; using heuristic fallback.");
             return baseline;
         }
     }
@@ -581,7 +581,7 @@ public sealed class OllamaInsightGenerator : IAiInsightGenerator
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Ollama forecast failed; using demo fallback.");
+            _logger.LogWarning(ex, "LLM forecast failed; using demo fallback.");
             return await _fallback.ForecastCashFlowAsync(tenantId, horizonDays, ct);
         }
     }
@@ -606,12 +606,12 @@ public sealed class OllamaInsightGenerator : IAiInsightGenerator
 
             // Keep structural detections; enrich first item pattern note via narrative is optional —
             // callers persist the list; narrative is reflected by regenerating display from demo data.
-            _logger.LogDebug("Ollama recurring narrative: {Narrative}", narrative);
+            _logger.LogDebug("LLM recurring narrative: {Narrative}", narrative);
             return baseline;
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Ollama recurring narrative failed; using demo detections.");
+            _logger.LogWarning(ex, "LLM recurring narrative failed; using demo detections.");
             return baseline;
         }
     }
@@ -635,7 +635,7 @@ public sealed class OllamaInsightGenerator : IAiInsightGenerator
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Ollama insolvency narrative failed.");
+            _logger.LogWarning(ex, "LLM insolvency narrative failed.");
             return baseline;
         }
     }
@@ -657,7 +657,7 @@ public sealed class OllamaInsightGenerator : IAiInsightGenerator
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Ollama period comparison failed.");
+            _logger.LogWarning(ex, "LLM period comparison failed.");
             return baseline;
         }
     }
@@ -676,7 +676,7 @@ public sealed class OllamaInsightGenerator : IAiInsightGenerator
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Ollama seasonality narrative failed.");
+            _logger.LogWarning(ex, "LLM seasonality narrative failed.");
             return baseline;
         }
     }
@@ -714,7 +714,7 @@ public sealed class OllamaInsightGenerator : IAiInsightGenerator
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Ollama negotiation suggestions failed; using demo fallback.");
+            _logger.LogWarning(ex, "LLM negotiation suggestions failed; using demo fallback.");
             return baseline;
         }
     }
@@ -897,16 +897,16 @@ public sealed class DemoCategorizer : ICategorizer
     }
 }
 
-public sealed class OllamaCategorizer : ICategorizer
+public sealed class LlmCategorizer : ICategorizer
 {
     private readonly ILlmCompletionClient _llm;
     private readonly DemoCategorizer _fallback;
-    private readonly ILogger<OllamaCategorizer> _logger;
+    private readonly ILogger<LlmCategorizer> _logger;
 
-    public OllamaCategorizer(
+    public LlmCategorizer(
         ILlmCompletionClient llm,
         DemoCategorizer fallback,
-        ILogger<OllamaCategorizer> logger)
+        ILogger<LlmCategorizer> logger)
     {
         _llm = llm;
         _fallback = fallback;
