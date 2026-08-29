@@ -2,13 +2,13 @@
 
 [![.NET](https://img.shields.io/badge/.NET-9-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL%203.0-blue.svg)](LICENSE)
-[![version](https://img.shields.io/badge/version-0.0.1--beta-orange)](version.txt)
+[![version](https://img.shields.io/badge/version-1.0.1--beta-orange)](version.txt)
 
-**Multi-tenant SME finance platform** — banking sync, cash flow, invoices, AI insights via optional [ContextMemory](https://github.com/Kortexio/ContextMemory) or direct OpenAI-compatible LLM. Clean Architecture, .NET 9, Blazor Server, AdminLTE 4.
+**Multi-tenant SME finance platform** — banking sync, cash flow, invoices, AI insights via optional [ContextMemory](https://github.com/Kortexio/ContextMemory) or a direct OpenAI-compatible LLM. Clean Architecture, .NET 9, Blazor Server, AdminLTE 4.
 
-**Contents:** [Run](#como-executar) · [Docker](#docker-rede-partilhada-network-local) · [Secrets](#secrets-não-no-git) · [ContextMemory](#contextmemory-opcional) · [Architecture](#arquitetura) · [License](#licensing)
+**Contents:** [Run](#how-to-run) · [Docker](#docker-shared-network-network-local) · [Secrets](#secrets-not-in-git) · [ContextMemory](#contextmemory-optional) · [Architecture](#architecture) · [License](#licensing)
 
-## Como executar
+## How to run
 
 ```bash
 dotnet restore
@@ -16,111 +16,111 @@ dotnet build
 dotnet run --project src/Fincheck.Web --urls http://localhost:5188
 ```
 
-Abra `http://localhost:5188`. Em Development, o seeder aplica migrações e cria dados demo.
+Open `http://localhost:5188`. In Development, the seeder applies migrations and creates demo data.
 
-### Docker (rede partilhada `network-local`)
+### Docker (shared `network-local` network)
 
-O Fincheck **não altera** o `docker-compose` de `C:\Network\infra`. Sobe contentores extra (`fincheck`, `keycloak`) na rede `network-local` já usada por gateway, laravox, companybrain, etc.
+Fincheck **does not change** the `docker-compose` under `C:\Network\infra`. It starts extra containers (`fincheck`, `keycloak`) on the `network-local` network already used by gateway, laravox, companybrain, and so on.
 
 ```bash
-# 1) Infra partilhada (Postgres em network-postgres)
+# 1) Shared infra (Postgres on network-postgres)
 cd C:\Network\infra
 docker compose up -d
 
-# 2) Fincheck na mesma rede (Keycloak no servidor por defeito via .env)
+# 2) Fincheck on the same network (server Keycloak by default via .env)
 cd c:\Network\_work\FinCheck\Fincheck
-cp .env.example .env   # preencher secrets
+cp .env.example .env   # fill in secrets
 docker compose up --build -d
 
-# Keycloak local opcional (offline):
+# Optional local Keycloak (offline):
 # docker compose --profile local-keycloak up -d
 
-# ContextMemory opcional (GHCR):
+# Optional ContextMemory (GHCR):
 # docker compose -f docker-compose.yml -f docker-compose.contextmemory.yml up --build -d
 ```
 
-| Serviço | URL |
+| Service | URL |
 |---------|-----|
 | Fincheck | http://localhost:5300 |
-| Keycloak (servidor) | https://keycloak.kortexio.io — realm `fincheck`, client `fincheck-web` |
+| Keycloak (server) | https://keycloak.kortexio.io — realm `fincheck`, client `fincheck-web` |
 | Keycloak local (profile) | http://localhost:8180 (`admin` / `admin`) |
 
-**Backup:** Postgres remoto + volume Docker `fincheck_documents` (`App_Data/documents`) e `fincheck_data` (DP keys).
+**Backup:** remote Postgres plus Docker volumes `fincheck_documents` (`App_Data/documents`) and `fincheck_data` (DP keys).
 
-Se a rede tiver outro nome: `CM_DOCKER_NETWORK=<nome> docker compose up -d`.
+If the network has another name: `CM_DOCKER_NETWORK=<name> docker compose up -d`.
 
-O serviço `db-init` garante as bases `fincheck` e `keycloak` no Postgres partilhado quando usa o profile local-keycloak.
+The `db-init` service ensures the `fincheck` and `keycloak` databases exist on the shared Postgres when you use the local-keycloak profile.
 
-### Deploy automático (GitHub → Docker Desktop local)
+### Automatic deploy (GitHub → local Docker Desktop)
 
-Push para `main` (ou *Run workflow* manual) faz deploy neste PC via **self-hosted runner**.
+A push to `main` (or a manual *Run workflow*) deploys on this PC via a **self-hosted runner**.
 
-1. **Docker Desktop** a correr e **network-infra** na rede `network-local` (ou o nome em `CM_DOCKER_NETWORK` no `.env`).
-2. No GitHub: **Settings → Actions → Runners → New self-hosted runner → Windows** e copia o token.
-3. No PowerShell (neste repositório):
+1. **Docker Desktop** running and **network-infra** on `network-local` (or the name in `CM_DOCKER_NETWORK` in `.env`).
+2. On GitHub: **Settings → Actions → Runners → New self-hosted runner → Windows** and copy the token.
+3. In PowerShell (in this repo):
 
 ```powershell
-.\scripts\setup-github-runner.ps1 -Token "COLE_O_TOKEN_AQUI" -Start
+.\scripts\setup-github-runner.ps1 -Token "PASTE_TOKEN_HERE" -Start
 ```
 
-4. Deixa a janela do runner aberta (sessão de utilizador — necessário para o Docker Desktop).
-5. Faz push para `main` ou em **Actions → Deploy Docker Desktop → Run workflow**.
+4. Keep the runner window open (user session — required for Docker Desktop).
+5. Push to `main` or use **Actions → Deploy Docker Desktop → Run workflow**.
 
-O workflow está em `.github/workflows/deploy-docker-desktop.yml`. App: http://localhost:5300.
+The workflow is `.github/workflows/deploy-docker-desktop.yml`. App: http://localhost:5300.
 
-### Testes
+### Tests
 
 ```bash
 dotnet test
 ```
 
-## Login demo
+## Demo login
 
-| Campo | Valor |
+| Field | Value |
 |-------|-------|
 | Email | `demo@fincheck.local` |
 | Password | `Demo!23456` |
 
-## Secrets (não no git)
+## Secrets (not in git)
 
-| Ambiente | Onde |
-|----------|------|
-| **Docker / deploy** | Ficheiro `.env` na raiz (gitignored). O workflow self-hosted copia `C:\Network\_work\FinCheck\Fincheck\.env`. Template: `.env.example`. |
-| **`dotnet run` local** | `dotnet user-secrets` no projecto Web |
+| Environment | Where |
+|-------------|-------|
+| **Docker / deploy** | `.env` at the repo root (gitignored). The self-hosted workflow copies `C:\Network\_work\FinCheck\Fincheck\.env`. Template: `.env.example`. |
+| **Local `dotnet run`** | `dotnet user-secrets` on the Web project |
 
-`appsettings.json` não deve conter passwords nem ApiKeys.
+`appsettings.json` must not contain passwords or API keys.
 
 Configure user-secrets (`dotnet user-secrets set ... --project src/Fincheck.Web`):
 
-| Chave | Descrição |
-|-------|-----------|
-| `ConnectionStrings:DefaultConnection` | PostgreSQL (produção/dev remoto) |
-| `EnableBanking:ApplicationId` | Application ID Enable Banking |
-| `EnableBanking:PrivateKeyPath` | Caminho para a chave privada JWT (PEM) |
-| `EnableBanking:RedirectUri` | URI de callback OAuth (ex. `http://localhost:5188/banking/callback`) |
-| `EnableBanking:WebhookSecret` | Segredo opcional para webhooks inbound |
-| `EnableBanking:AspspName` / `AspspCountry` | ASPSP sandbox (ex. Model Bank / FI ou banco PT) |
-| `EnableBanking:UseDemo` | `false` para usar o agregador real |
-| `Email:DedicatedInboxDomain` | Domínio da caixa dedicada (`invoices+{schema}@dominio`) |
-| `Mollie:ApiKey` | API key Mollie |
-| `Mollie:WebhookUrl` | URL do webhook Mollie |
-| `Mollie:WebhookSecret` | Segredo opcional partilhado; se definido, o webhook exige o header `X-Mollie-Signature` (ou query `signature`) igual a este valor. A Mollie não assina webhooks nativamente — isto é uma proteção simples anti-spoofing, não HMAC. |
-| `Mollie:UseDemo` | `false` para pagamentos reais |
+| Key | Description |
+|-----|-------------|
+| `ConnectionStrings:DefaultConnection` | PostgreSQL (production / remote dev) |
+| `EnableBanking:ApplicationId` | Enable Banking application ID |
+| `EnableBanking:PrivateKeyPath` | Path to the JWT private key (PEM) |
+| `EnableBanking:RedirectUri` | OAuth callback URI (e.g. `http://localhost:5188/banking/callback`) |
+| `EnableBanking:WebhookSecret` | Optional secret for inbound webhooks |
+| `EnableBanking:AspspName` / `AspspCountry` | ASPSP sandbox (e.g. Model Bank / FI or a PT bank) |
+| `EnableBanking:UseDemo` | `false` to use the real aggregator |
+| `Email:DedicatedInboxDomain` | Dedicated inbox domain (`invoices+{schema}@domain`) |
+| `Mollie:ApiKey` | Mollie API key |
+| `Mollie:WebhookUrl` | Mollie webhook URL |
+| `Mollie:WebhookSecret` | Optional shared secret; when set, the webhook requires header `X-Mollie-Signature` (or query `signature`) to match. Mollie does not sign webhooks natively — this is simple anti-spoofing, not HMAC. |
+| `Mollie:UseDemo` | `false` for real payments |
 | `Email:Provider` | `imap` / `gmail` / `outlook` / `demo` |
-| `Email:Username` | Utilizador IMAP/SMTP |
-| `Email:Password` | Password / app password IMAP |
-| `Email:SmtpHost` | Host SMTP |
-| `Email:UseDemo` | `false` para email real |
-| `Ai:BaseUrl` | Host OpenAI-compatible **sem** `/v1` (ex. `http://localhost:11434` ou vLLM). O cliente chama `POST {BaseUrl}/v1/chat/completions` |
-| `Ai:Model` | Nome do modelo (ex. `qwen3.5:9b`) |
-| `Ai:UseDemo` | `false` para Insights/Categorizer via LLM |
-| `Ai:TimeoutSeconds` | Timeout HTTP para a IA |
+| `Email:Username` | IMAP/SMTP user |
+| `Email:Password` | IMAP password / app password |
+| `Email:SmtpHost` | SMTP host |
+| `Email:UseDemo` | `false` for real email |
+| `Ai:BaseUrl` | OpenAI-compatible host **without** `/v1` (e.g. `http://localhost:11434` or vLLM). The client calls `POST {BaseUrl}/v1/chat/completions` |
+| `Ai:Model` | Model name (e.g. `qwen3.5:9b`) |
+| `Ai:UseDemo` | `false` for Insights/Categorizer via LLM |
+| `Ai:TimeoutSeconds` | HTTP timeout for AI calls |
 
-Providers externos ficam em modo demo por defeito (`Integrations:UseDemoProviders=true`). A IA é controlada à parte por `Ai:UseDemo`.
+External providers default to demo mode (`Integrations:UseDemoProviders=true`). AI is controlled separately by `Ai:UseDemo`.
 
-### ContextMemory (opcional)
+### ContextMemory (optional)
 
-O chat financeiro e a memória de insights podem usar o gateway [ContextMemory](https://github.com/Kortexio/ContextMemory). Sem gateway, a app fala com o modelo via `Ai:*` (OpenAI-compatible) ou fica em demo.
+Financial chat and insight memory can use the [ContextMemory](https://github.com/Kortexio/ContextMemory) gateway. Without a gateway, the app talks to the model via `Ai:*` (OpenAI-compatible) or stays in demo mode.
 
 ```json
 "ContextMemory": {
@@ -131,23 +131,23 @@ O chat financeiro e a memória de insights podem usar o gateway [ContextMemory](
 }
 ```
 
-- Com `BaseUrl` + `ApiKey`: chat via `POST /v1/chat/completions` + query à wiki do tenant; cada conversa tem `sessionId` em `localStorage`.
-- Insights gravados na BD são também upsert à wiki (`sourceId=tenant-{tenantId}`).
-- Sem `ApiKey`: chat continua em demo/LLM directo OpenAI-compatible (`Ai:*`).
+- With `BaseUrl` + `ApiKey`: chat via `POST /v1/chat/completions` plus tenant wiki queries; each conversation has a `sessionId` in `localStorage`.
+- Insights stored in the DB are also upserted to the wiki (`sourceId=tenant-{tenantId}`).
+- Without `ApiKey`: chat stays on demo / direct OpenAI-compatible LLM (`Ai:*`).
 
-Self-host: clone/run [Kortexio/ContextMemory](https://github.com/Kortexio/ContextMemory), ou:
+Self-host: clone/run [Kortexio/ContextMemory](https://github.com/Kortexio/ContextMemory), or:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.contextmemory.yml up --build -d
 ```
 
-Mais detalhe: [`docs/llm-openai-compatible.md`](docs/llm-openai-compatible.md).
+More detail: [`docs/llm-openai-compatible.md`](docs/llm-openai-compatible.md).
 
 Docker env: `CONTEXT_MEMORY_BASE_URL`, `CONTEXT_MEMORY_APP_ID`, `CONTEXT_MEMORY_API_KEY`.
 
 ### Enable Banking (sandbox)
 
-1. Crie uma aplicação em [Enable Banking](https://enablebanking.com/) e descarregue a chave privada JWT.
+1. Create an application at [Enable Banking](https://enablebanking.com/) and download the JWT private key.
 2. Configure secrets:
 
 ```bash
@@ -158,37 +158,37 @@ dotnet user-secrets set "EnableBanking:UseDemo" "false" --project src/Fincheck.W
 dotnet user-secrets set "Integrations:UseDemoProviders" "false" --project src/Fincheck.Web
 ```
 
-3. No painel Enable Banking, registe o redirect URI exatamente como acima.
-4. Em **Contas bancárias** → ligar banco → após SCA o callback `/banking/callback` completa a sessão.
-5. A `BankConnection.ExternalConnectionId` guarda o `session_id` (persiste após restart). Em **Consentimentos** pode sincronizar ou reconectar se o estado for `RequiresReauth`.
-6. Webhook (opcional): `POST /api/webhooks/banking/{provider}` com `EnableBanking:WebhookSecret`.
+3. In the Enable Banking console, register the redirect URI exactly as above.
+4. In **Bank accounts** → connect bank → after SCA the `/banking/callback` callback completes the session.
+5. `BankConnection.ExternalConnectionId` stores the `session_id` (survives restart). Under **Consents** you can sync or reconnect if the state is `RequiresReauth`.
+6. Webhook (optional): `POST /api/webhooks/banking/{provider}` with `EnableBanking:WebhookSecret`.
 
-### Inbox de faturas
+### Invoice inbox
 
-Endereço por tenant: `invoices+{schema}@{Email:DedicatedInboxDomain}`. Configure IMAP real (`Email:UseDemo=false`, `Email:Provider=imap`) numa mailbox partilhada; o job de 5 min encaminha anexos PDF para o schema correspondente.
+Address per tenant: `invoices+{schema}@{Email:DedicatedInboxDomain}`. Configure real IMAP (`Email:UseDemo=false`, `Email:Provider=imap`) on a shared mailbox; the 5‑minute job routes PDF attachments to the matching schema.
 
-## Arquitetura
+## Architecture
 
-- **Fincheck.Domain** — entidades, value objects, regras puras
-- **Fincheck.Application** — casos de uso (MediatR), ports, DTOs
-- **Fincheck.Infrastructure** — EF Core + Identity, adapters (Enable Banking / demo, OpenAI-compatible LLM / ContextMemory / demo IA, Mollie / demo, email), jobs em background
+- **Fincheck.Domain** — entities, value objects, pure rules
+- **Fincheck.Application** — use cases (MediatR), ports, DTOs
+- **Fincheck.Infrastructure** — EF Core + Identity, adapters (Enable Banking / demo, OpenAI-compatible LLM / ContextMemory / demo AI, Mollie / demo, email), background jobs
 - **Fincheck.Web** — Blazor Server + AdminLTE 4 + Minimal APIs
 
 ### Multi-tenant
 
-Isolamento primário por `TenantId`. Em PostgreSQL, o provisioning cria um schema por tenant (`CREATE SCHEMA` + `CREATE TABLE … LIKE public.*` para tabelas de negócio) e o `TenantSchemaInterceptor` define `search_path` para `{schema}, public`. Tabelas Identity / Tenants / Memberships permanecem em `public`.
+Primary isolation by `TenantId`. On PostgreSQL, provisioning creates one schema per tenant (`CREATE SCHEMA` + `CREATE TABLE … LIKE public.*` for business tables) and `TenantSchemaInterceptor` sets `search_path` to `{schema}, public`. Identity / Tenants / Memberships tables stay in `public`.
 
-## Módulos na UI
+## UI modules
 
-Dashboard · Contas bancárias · Transações · Cash flow · Categorias · Faturas/revisão · Contas a pagar · Insights IA · Alertas · Relatórios · Equipa · Plano e pagamento · Documentos · Definições (RGPD) · Admin tenants
+Dashboard · Bank accounts · Transactions · Cash flow · Categories · Invoices/review · Accounts payable · AI insights · Alerts · Reports · Team · Plan and payment · Documents · Settings (GDPR) · Admin tenants
 
-**Nota sobre faturação:** o Fincheck cobra por **pagamento único** via Mollie (sem subscrição recorrente automática nem cobrança silenciosa). Quando o período pago termina e o tenant é suspenso, ações premium (sync bancário, chat financeiro IA) ficam bloqueadas até novo pagamento (ver `IPlanGate`).
+**Billing note:** Fincheck charges a **one-time payment** via Mollie (no automatic recurring subscription or silent charge). When the paid period ends and the tenant is suspended, premium actions (bank sync, AI finance chat) stay blocked until a new payment (see `IPlanGate`).
 
 ---
 
 ## Licensing
 
-**AGPL-3.0** for this open-source core (same as [KYC](https://github.com/vitorcastro78/KYC) / [ContextMemory](https://github.com/Kortexio/ContextMemory)). Commercial / hosted offerings: [kortexio.io](https://kortexio.io). See [docs/license-and-support.md](docs/license-and-support.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
+**AGPL-3.0** for this open-source core (same as [KYC](https://github.com/Kortexio/KYC) / [ContextMemory](https://github.com/Kortexio/ContextMemory)). Commercial / hosted offerings: [kortexio.io](https://kortexio.io). See [docs/license-and-support.md](docs/license-and-support.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Discoverability
 
